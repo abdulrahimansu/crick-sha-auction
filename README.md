@@ -78,6 +78,23 @@ Vercel cannot run ASP.NET Core, so the repo also contains a Node.js version of t
 - `api/[...path].js` and `server/` hold the API (a port of the ASP.NET controllers and stores).
 - `vercel.json` publishes `public/` and maps `/register` and `/admin` to their pages.
 
+### MongoDB collections (Node.js version)
+
+The Node.js version creates its database layout automatically on first start (or run `npm run db:init` with `MONGODB_URI` set):
+
+| Collection | Contents |
+| --- | --- |
+| `users` | Everyone who can sign in: the owner (`role: "owner"`, `_id: "owner"`) and the customer accounts the owner issues (`role: "customer"`). `username` is unique and lowercase. Passwords are salted PBKDF2 hashes. |
+| `auctions` | One document per auction: teams, players, bids and player registrations. |
+| `audit` | Owner and customer activity log. |
+| `ratelimits` | Sign-in throttling and registration limits (entries expire by themselves). |
+
+- The owner is stored as a user too. When `ADMIN_USERNAME` and `ADMIN_PASSWORD` are set on the server they are the source of truth: changing the password there takes effect immediately and the stored hash refreshes on the next owner sign-in. If they are not set, the owner stored in `users` signs in.
+- Customers who were saved in the old `accounts` collection are copied into `users` automatically, and the old collection is renamed `accounts_legacy`.
+- Importing the old JSON files from `App_Data`: `MONGODB_URI="..." npm run db:import -- path\to\App_Data` (auctions, `accounts.json` and `admin-audit.log`; existing records are never overwritten).
+- `scripts/smoke-test.js` runs an end-to-end check of the API against a running server and its database.
+- The ASP.NET version (below) still uses the `accounts` collection, so run either the ASP.NET or the Node.js version against a database, not both.
+
 Import the repository in Vercel and add these environment variables (Project > Settings > Environment Variables), then redeploy:
 
 | Name | Value |

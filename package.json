@@ -8,7 +8,9 @@
   },
   "scripts": {
     "dev": "node server/dev.js",
-    "start": "node server/dev.js"
+    "start": "node server/dev.js",
+    "db:init": "node scripts/db-init.js",
+    "db:import": "node scripts/import-json.js"
   },
   "dependencies": {
     "mongodb": "^6.10.0"

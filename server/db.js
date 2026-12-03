@@ -2,6 +2,7 @@
 
 const { MongoClient } = require('mongodb');
 const { HttpError } = require('./errors');
+const { ensureSchema } = require('./schema');
 
 /** Reads the first environment variable that is set. Both the ASP.NET style (Mongo__X) and simple names work. */
 const env = (...names) => {
@@ -38,11 +39,8 @@ function getDb() {
     const client = new MongoClient(uri, { maxPoolSize: 5, serverSelectionTimeoutMS: 8000, connectTimeoutMS: 8000 });
     globalThis.__crickDb = client.connect().then(async (connected) => {
       const db = connected.db(config.mongoDatabase);
-      // Housekeeping indexes. Failing here must never stop the app.
-      await Promise.allSettled([
-        db.collection('ratelimits').createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
-        db.collection('accounts').createIndex({ username: 1 }, { unique: true })
-      ]);
+      // Create the collections and indexes the first time. Failing here must never stop the app.
+      try { await ensureSchema(db); } catch (error) { console.error('Database setup warning:', error.message); }
       return db;
     }).catch((error) => {
       globalThis.__crickDb = null;

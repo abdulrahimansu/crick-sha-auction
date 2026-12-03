@@ -1,12 +1,13 @@
 'use strict';
 
-// Customer accounts issued by the owner. A port of Services/AccountStore.cs on the same MongoDB documents.
-// Passwords are stored as salted PBKDF2 hashes in the same "v1.iterations.salt.hash" format.
+// People who can sign in, stored in the MongoDB "users" collection: the owner (role "owner") and the customer
+// accounts the owner issues (role "customer"). Passwords are stored as salted PBKDF2 hashes in the
+// "v1.iterations.salt.hash" format.
 
 const crypto = require('crypto');
 const { promisify } = require('util');
-const { collection } = require('./db');
-const { need, notFound } = require('./errors');
+const { collection, config } = require('./db');
+const { need, notFound, HttpError } = require('./errors');
 const auctions = require('./auctions');
 
 const pbkdf2 = promisify(crypto.pbkdf2);
@@ -15,7 +16,9 @@ const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
 let dummyHash;
 
 const guid = () => crypto.randomUUID().replace(/-/g, '');
-const accounts = () => collection('accounts');
+const accounts = () => collection('users');
+/** Matches customers only (documents written before roles existed have no role at all). */
+const CUSTOMER = { role: { $ne: 'owner' } };
 
 async function hash(password) {
   const salt = crypto.randomBytes(16);
@@ -38,7 +41,7 @@ const strip = (doc) => { if (!doc) return null; const { _id, ...account } = doc;
 const toDoc = (account) => ({ _id: account.id, ...account });
 
 async function find(id) {
-  const doc = await (await accounts()).findOne({ _id: String(id) });
+  const doc = await (await accounts()).findOne({ _id: String(id), ...CUSTOMER });
   if (!doc) throw notFound('Account not found.');
   return strip(doc);
 }
@@ -47,14 +50,61 @@ async function find(id) {
 
 /** Returns the account when the credentials are right, otherwise null. */
 async function authenticate(username, password) {
-  const account = strip(await (await accounts()).findOne({ username: String(username).toLowerCase() }));
+  const account = strip(await (await accounts()).findOne({ username: String(username).toLowerCase(), ...CUSTOMER }));
   dummyHash ||= await hash('not-a-real-password');
   const valid = await verify(account?.passwordHash ?? dummyHash, password);
   return valid ? account : null;
 }
 
 async function get(id) {
-  return strip(await (await accounts()).findOne({ _id: String(id) }));
+  return strip(await (await accounts()).findOne({ _id: String(id), ...CUSTOMER }));
+}
+
+// ---- Owner sign-in --------------------------------------------------------------------------------
+
+const sha = (value) => crypto.createHash('sha256').update(String(value ?? '')).digest();
+const same = (expected, actual) => crypto.timingSafeEqual(sha(expected), sha(actual));
+
+/**
+ * Checks the owner's credentials and keeps the owner as a user document (role "owner") in MongoDB.
+ * When ADMIN_USERNAME and ADMIN_PASSWORD are set they are the source of truth, so changing the password on the
+ * server takes effect immediately and the stored hash is refreshed on the next sign-in. Without them, the owner
+ * stored in the database signs in. Returns true when the credentials are right.
+ */
+async function authenticateOwner(username, password) {
+  const login = String(username ?? '').trim().toLowerCase();
+  const users = await accounts();
+  const envUser = (config.adminUsername || '').trim().toLowerCase();
+  const envPassword = config.adminPassword;
+
+  if (envUser && envPassword) {
+    const valid = same(envUser, login) & same(envPassword, password);
+    if (!valid) return false;
+    const stored = await users.findOne({ _id: 'owner', role: 'owner' });
+    if (!stored || stored.username !== login || !(await verify(stored.passwordHash, password))) {
+      try {
+        await users.updateOne({ _id: 'owner' }, {
+          $set: { role: 'owner', username: login, passwordHash: await hash(password), updatedAt: new Date().toISOString() },
+          $setOnInsert: { displayName: 'Owner', createdAt: new Date().toISOString() }
+        }, { upsert: true });
+      } catch (error) {
+        if (error.code === 11000) throw new HttpError(409, 'The owner username clashes with a customer account. Choose a different ADMIN_USERNAME.');
+        throw error;
+      }
+    }
+    return true;
+  }
+
+  const stored = await users.findOne({ role: 'owner', username: login });
+  dummyHash ||= await hash('not-a-real-password');
+  const valid = await verify(stored?.passwordHash ?? dummyHash, String(password ?? ''));
+  return valid && !!stored;
+}
+
+/** True when some owner sign-in is available (server settings or a stored owner). */
+async function ownerConfigured() {
+  if (config.adminUsername && config.adminPassword) return true;
+  return !!(await (await accounts()).findOne({ role: 'owner' }, { projection: { _id: 1 } }));
 }
 
 /** Creates the customer's one-and-only auction, if their account still has one available. */
@@ -83,7 +133,7 @@ async function startAuction(accountId) {
 // ---- Owner (admin) operations ---------------------------------------------------------------------
 
 async function listForAdmin() {
-  const list = (await (await accounts()).find({}).sort({ createdAt: -1 }).toArray()).map(strip);
+  const list = (await (await accounts()).find(CUSTOMER).sort({ createdAt: -1 }).toArray()).map(strip);
   const everything = await auctions.summaries([...new Set(list.flatMap((account) => account.auctions || []))]);
   const byId = new Map(everything.map((item) => [item.id, item]));
   return list.map((account) => describe(account, (account.auctions || []).map((id) => byId.get(id)).filter(Boolean)));
@@ -108,7 +158,7 @@ async function create(displayName, phone, username, validityDays, credits) {
   need(Number.isInteger(allowed) && allowed >= 1 && allowed <= 20, 'Allowed auctions must be between 1 and 20.');
   const password = newPassword();
   const account = {
-    id: guid(), username: login, displayName: name, phone: contact, passwordHash: await hash(password),
+    id: guid(), role: 'customer', username: login, displayName: name, phone: contact, passwordHash: await hash(password),
     disabled: false, credits: allowed, validityDays: days, auctions: [], createdAt: new Date().toISOString()
   };
   try {
@@ -198,6 +248,6 @@ async function describeOne(account) {
 }
 
 module.exports = {
-  authenticate, get, startAuction, listForAdmin, create, renew, setDisabled, resetPassword, remove,
+  authenticate, authenticateOwner, ownerConfigured, get, startAuction, listForAdmin, create, renew, setDisabled, resetPassword, remove,
   recentAudit, audit, describeOne
 };

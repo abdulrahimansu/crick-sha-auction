@@ -4,7 +4,6 @@
 // (AccountController, AdminController, AuctionController, RegistrationController).
 // It uses only the plain Node request/response objects, so it runs on Vercel and in `node server/dev.js`.
 
-const crypto = require('crypto');
 const { config } = require('./db');
 const { HttpError } = require('./errors');
 const sessions = require('./sessions');
@@ -46,8 +45,6 @@ async function readBody(req) {
   return parseJson(Buffer.concat(chunks).toString('utf8'));
 }
 
-const sha = (value) => crypto.createHash('sha256').update(String(value ?? '')).digest();
-const same = (expected, actual) => crypto.timingSafeEqual(sha(expected), sha(actual));
 const header = (req, name) => {
   const value = req.headers[name];
   return Array.isArray(value) ? value[0] : value;
@@ -94,9 +91,7 @@ function accountLogout(req, res) {
 
 async function adminLogin(req, res) {
   const body = await readBody(req);
-  const expectedUser = config.adminUsername;
-  const expectedPassword = config.adminPassword;
-  if (!expectedUser || !expectedPassword)
+  if (!(await accounts.ownerConfigured()))
     return send(res, 503, { error: 'The owner account is not set up. Set ADMIN_USERNAME and ADMIN_PASSWORD on the server.' });
 
   const ip = sessions.clientIp(req);
@@ -104,7 +99,7 @@ async function adminLogin(req, res) {
   if (await sessions.throttleBlocked(key))
     return send(res, 429, { error: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
 
-  const valid = same(expectedUser, body.username) & same(expectedPassword, body.password);
+  const valid = await accounts.authenticateOwner(body.username, body.password);
   if (!valid) {
     await sessions.throttleFail(key, 5);
     return send(res, 401, { error: 'Incorrect owner username or password.' });
