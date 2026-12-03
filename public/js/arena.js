@@ -501,7 +501,7 @@ function registrationPanel() {
 function players() {
   const icons = state.players.filter(p => p.icon).length;
   return registrationPanel() + heading('Player Pool', `${state.players.length}/${state.settings.playerCount} players · ${icons}/${state.settings.iconCount} icon players`,`<div class="actions">${btn('Shuffle','shuffle','subtle', '', state.players.length < 2)}${btn('Add player','addPlayer','primary')}</div>`) +
-    `<div class="filters"><input id="player-filter" class="search" type="search" aria-label="Search players" placeholder="Search by name, club or style" value="${esc(filter)}"><label class="control"><select id="pool-status" class="filter-select" aria-label="Player status"><option value="">All statuses</option>${['Available','Live','Held','Unsold','Sold'].map(s=>`<option ${s===poolStatus?'selected':''}>${s}</option>`).join('')}</select></label></div><div class="cards" id="player-cards">${playerCards()}</div>`;
+    `<div class="filters"><input id="player-filter" class="search" type="search" aria-label="Search players" placeholder="Search by name, club or style" value="${esc(filter)}"><label class="control"><select id="pool-status" class="filter-select" aria-label="Player status"><option value="">All statuses</option>${['Available','Live','Held','Unsold','Sold'].map(s=>`<option ${s===poolStatus?'selected':''}>${s}</option>`).join('')}</select></label></div><div id="player-cards">${playerCards()}</div>`;
 }
 
 const topBuy = (team) => roster(team).reduce((best, p) => !best || p.soldFor > best.soldFor ? p : best, null);
