@@ -1,0 +1,9 @@
+.vs/
+bin/
+obj/
+App_Data/
+*.user
+
+publish/
+*.zip
+appsettings.Development.json

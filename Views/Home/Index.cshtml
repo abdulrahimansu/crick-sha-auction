@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#101020">
+  <title>Crick Sha · Auction Arena</title>
+  <link rel="stylesheet" href="/css/arena.css">
+  <script type="module" src="/js/arena.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">✦</span><div>Crick Sha <small>AUCTION ARENA</small></div></div>
+      <nav id="nav" aria-label="Auction sections"></nav>
+      <div class="side-bottom" id="side-bottom"></div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <div><span class="crumb">Auction Arena</span><span class="crumb-divider">/</span><strong id="page-name">Live Auction</strong></div>
+        <div class="top-actions" id="top-actions"></div>
+      </header>
+      <div id="content" class="page" aria-busy="true"></div>
+    </main>
+  </div>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Crick_Sha_bidding_App": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5183",
+      "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development" }
+    }
+  }
+}
