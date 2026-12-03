@@ -1,0 +1,221 @@
+'use strict';
+
+// The whole HTTP API in one place, matching the routes and responses of the ASP.NET controllers
+// (AccountController, AdminController, AuctionController, RegistrationController).
+// It uses only the plain Node request/response objects, so it runs on Vercel and in `node server/dev.js`.
+
+const crypto = require('crypto');
+const { config } = require('./db');
+const { HttpError } = require('./errors');
+const sessions = require('./sessions');
+const auctions = require('./auctions');
+const accounts = require('./accounts');
+
+const MAX_BODY = 2 * 1024 * 1024;
+
+function send(res, status, body) {
+  res.statusCode = status;
+  res.setHeader('Cache-Control', 'no-store');
+  if (body === undefined) { res.end(); return; }
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(body));
+}
+
+function parseJson(raw) {
+  if (!raw || !raw.trim()) return {};
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === 'object' ? value : {};
+  } catch { throw new HttpError(400, 'The request could not be read.'); }
+}
+
+/** Vercel parses JSON bodies itself; when it did not (or when running locally), read the stream. */
+async function readBody(req) {
+  if (req.body !== undefined && req.body !== null) {
+    if (Buffer.isBuffer(req.body)) return parseJson(req.body.toString('utf8'));
+    if (typeof req.body === 'string') return parseJson(req.body);
+    return req.body;
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new HttpError(413, 'The request is too large. Use a smaller photo.');
+    chunks.push(chunk);
+  }
+  return parseJson(Buffer.concat(chunks).toString('utf8'));
+}
+
+const sha = (value) => crypto.createHash('sha256').update(String(value ?? '')).digest();
+const same = (expected, actual) => crypto.timingSafeEqual(sha(expected), sha(actual));
+const header = (req, name) => {
+  const value = req.headers[name];
+  return Array.isArray(value) ? value[0] : value;
+};
+
+// ---- /api/account ------------------------------------------------------------------------------
+
+async function accountMe(req, res) {
+  const whatsapp = config.whatsapp;
+  const session = sessions.read(req);
+  if (session?.role === sessions.OWNER) return send(res, 200, { signedIn: true, role: 'owner', whatsapp });
+  const account = session?.role === sessions.CUSTOMER ? await accounts.get(session.id || '') : null;
+  if (!account || account.disabled) return send(res, 200, { signedIn: false, disabled: account?.disabled === true, whatsapp });
+  return send(res, 200, { signedIn: true, role: 'customer', whatsapp, account: await accounts.describeOne(account) });
+}
+
+async function accountLogin(req, res) {
+  const body = await readBody(req);
+  const username = String(body.username ?? '').trim().toLowerCase();
+  const ip = sessions.clientIp(req);
+  const userKey = `${ip}|${username}`;
+  if ((await sessions.throttleBlocked(userKey)) || (await sessions.throttleBlocked(ip)))
+    return send(res, 429, { error: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
+
+  const account = await accounts.authenticate(username, String(body.password ?? ''));
+  if (!account) {
+    await sessions.throttleFail(userKey, 5);
+    await sessions.throttleFail(ip, 20);
+    return send(res, 401, { error: 'Incorrect username or password.' });
+  }
+  if (account.disabled) return send(res, 403, { error: 'This account is disabled. Please contact admin.' });
+
+  await sessions.throttleReset(userKey);
+  sessions.signIn(req, res, sessions.CUSTOMER, account.id, account.displayName);
+  return send(res, 200, { signedIn: true });
+}
+
+function accountLogout(req, res) {
+  sessions.signOut(res);
+  return send(res, 200, { signedIn: false });
+}
+
+// ---- /api/admin --------------------------------------------------------------------------------
+
+async function adminLogin(req, res) {
+  const body = await readBody(req);
+  const expectedUser = config.adminUsername;
+  const expectedPassword = config.adminPassword;
+  if (!expectedUser || !expectedPassword)
+    return send(res, 503, { error: 'The owner account is not set up. Set ADMIN_USERNAME and ADMIN_PASSWORD on the server.' });
+
+  const ip = sessions.clientIp(req);
+  const key = `admin|${ip}`;
+  if (await sessions.throttleBlocked(key))
+    return send(res, 429, { error: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
+
+  const valid = same(expectedUser, body.username) & same(expectedPassword, body.password);
+  if (!valid) {
+    await sessions.throttleFail(key, 5);
+    return send(res, 401, { error: 'Incorrect owner username or password.' });
+  }
+  await sessions.throttleReset(key);
+  sessions.signIn(req, res, sessions.OWNER, 'owner', 'Owner');
+  await accounts.audit('owner', 'signed in', ip);
+  return send(res, 200, { signedIn: true });
+}
+
+async function adminRoute(req, res, parts, method) {
+  const [, first, id, action] = parts; // parts[0] === 'admin'
+  if (first === 'login' && method === 'POST') return adminLogin(req, res);
+  const isOwner = sessions.read(req)?.role === sessions.OWNER;
+  if (first === 'me' && method === 'GET') return send(res, 200, { signedIn: isOwner });
+
+  const known = first === 'audit' || first === 'accounts';
+  if (!known) return send(res, 404, { error: 'Not found.' });
+  if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
+
+  if (first === 'audit' && method === 'GET') return send(res, 200, await accounts.recentAudit(40));
+  if (first === 'accounts' && !id) {
+    if (method === 'GET') return send(res, 200, await accounts.listForAdmin());
+    if (method === 'POST') {
+      const body = await readBody(req);
+      return send(res, 200, await accounts.create(body.displayName, body.phone, body.username, body.validityDays, body.credits));
+    }
+  }
+  if (first === 'accounts' && id && !action && method === 'DELETE') {
+    await accounts.remove(id);
+    return send(res, 200, { deleted: true });
+  }
+  if (first === 'accounts' && id && action && method === 'POST') {
+    const body = await readBody(req);
+    if (action === 'renew') return send(res, 200, await accounts.renew(id, body.validityDays ?? null));
+    if (action === 'disabled') return send(res, 200, await accounts.setDisabled(id, body.disabled === true));
+    if (action === 'password') return send(res, 200, await accounts.resetPassword(id));
+  }
+  return send(res, 404, { error: 'Not found.' });
+}
+
+// ---- /api/auctions -----------------------------------------------------------------------------
+
+async function auctionRoute(req, res, parts, method, query) {
+  const [, id, action] = parts; // parts[0] === 'auctions'
+  const token = header(req, 'x-auction-key') || null;
+
+  if (!id && method === 'POST') {
+    const role = sessions.read(req);
+    if (/^true$/i.test(query.get('demo') || '')) {
+      if (role?.role !== sessions.OWNER) return send(res, 403, { error: 'Only the owner can create sample auctions.' });
+      return send(res, 200, await auctions.create(true));
+    }
+    if (role?.role !== sessions.CUSTOMER)
+      return send(res, 401, { error: 'Please sign in with your account to create an auction.' });
+    return send(res, 200, await accounts.startAuction(role.id));
+  }
+  if (id && !action && method === 'GET') {
+    const raw = query.get('since');
+    const since = raw !== null && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    const state = await auctions.read(id, token, since);
+    return state === null ? send(res, 204) : send(res, 200, state);
+  }
+  if (id && action === 'commands' && method === 'POST')
+    return send(res, 200, await auctions.change(id, token, await readBody(req)));
+  return send(res, 404, { error: 'Not found.' });
+}
+
+// ---- /api/register -----------------------------------------------------------------------------
+
+async function registerRoute(req, res, parts, method) {
+  const id = parts[1];
+  const key = header(req, 'x-registration-key') || '';
+  if (!id) return send(res, 404, { error: 'Not found.' });
+  if (method === 'GET') return send(res, 200, await auctions.registrationInfo(id, key));
+  if (method === 'POST') {
+    if (!(await sessions.allow(`register|${sessions.clientIp(req)}`, 12, 60 * 60 * 1000)))
+      return send(res, 429, { error: 'Too many registrations from this connection. Please try again later.' });
+    return send(res, 200, await auctions.register(id, key, await readBody(req)));
+  }
+  return send(res, 404, { error: 'Not found.' });
+}
+
+// ---- Entry point -------------------------------------------------------------------------------
+
+async function handle(req, res) {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    const method = (req.method || 'GET').toUpperCase();
+
+    if (parts[0] === 'account') {
+      if (parts[1] === 'me' && method === 'GET') return await accountMe(req, res);
+      if (parts[1] === 'login' && method === 'POST') return await accountLogin(req, res);
+      if (parts[1] === 'logout' && method === 'POST') return accountLogout(req, res);
+    } else if (parts[0] === 'admin') {
+      return await adminRoute(req, res, parts, method);
+    } else if (parts[0] === 'auctions') {
+      return await auctionRoute(req, res, parts, method, url.searchParams);
+    } else if (parts[0] === 'register') {
+      return await registerRoute(req, res, parts, method);
+    }
+    return send(res, 404, { error: 'Not found.' });
+  } catch (error) {
+    if (error instanceof HttpError) return send(res, error.status, { error: error.message });
+    console.error(error);
+    const database = /Mongo|ECONN|ENOTFOUND|server selection|timed out/i.test(String(error?.name) + String(error?.message));
+    return send(res, database ? 503 : 500, {
+      error: database ? 'The database is not reachable right now. Please try again in a moment.' : 'Something went wrong. Please try again.'
+    });
+  }
+}
+
+module.exports = { handle };

@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- The local publish output lives in this folder; it must never be packed into the next publish. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**</DefaultItemExcludes>
+    <!-- The Vercel (Node.js) version of the site lives next to this app; none of it belongs in the .NET build. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);node_modules\**;public\**;api\**;server\**;package.json;package-lock.json;vercel.json;.vercel\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- The local dev owner login must never ship with a published build. -->

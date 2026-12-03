@@ -1,0 +1,18 @@
+.admin-grid{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:16px;align-items:start}
+.admin-grid .panel-body{display:grid;gap:13px}
+.pill.Ready{color:var(--green);background:#203d37}
+.pill.Inprogress{color:var(--blue);background:#18364b}
+.pill.Expired{color:var(--gold);background:#43362e}
+.pill.Disabled{color:var(--pink);background:#432a3f}
+.account-name{display:grid;gap:3px}
+.account-name small{color:var(--muted)}
+.auction-lines{display:grid;gap:6px}
+.auction-lines a{color:var(--blue)}
+.cred-box{border:1px dashed #7659b1;border-radius:12px;background:#201a36;padding:14px;display:grid;gap:8px}
+.cred-box code{background:#141423;border:1px solid #44415d;border-radius:6px;padding:3px 7px;font-size:1rem;user-select:all}
+.audit{margin:0;padding:0;list-style:none;display:grid;gap:5px;font-family:Consolas,monospace;font-size:.82rem;color:var(--muted)}
+.row-actions{display:flex;gap:6px;flex-wrap:wrap}
+td.wrap{white-space:normal;min-width:180px}
+.register-card{max-width:620px;margin:0 auto}
+.register-page .hero{max-width:620px;margin-left:auto;margin-right:auto}
+@media(max-width:900px){.admin-grid{grid-template-columns:1fr}}

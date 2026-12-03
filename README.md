@@ -68,3 +68,28 @@ All data (auctions, player registrations, customer accounts and the owner's audi
 - Backups: use MongoDB Atlas backups, or `mongodump` for a local server.
 - Each MongoDB document is limited to 16 MB. Photos are capped at about 270 KB each, so an auction with many full-size photos can reach that limit.
 - Run one server process per database. Auction updates are written with revision checks as before.
+
+
+## Hosting on Vercel (Node.js version)
+
+Vercel cannot run ASP.NET Core, so the repo also contains a Node.js version of the same site that uses the same MongoDB data:
+
+- `public/` holds the pages and static files (a copy of `wwwroot/` plus the three pages from `Views/Home/`). If you change `wwwroot/` or the views, copy the change into `public/`.
+- `api/[...path].js` and `server/` hold the API (a port of the ASP.NET controllers and stores).
+- `vercel.json` publishes `public/` and maps `/register` and `/admin` to their pages.
+
+Import the repository in Vercel and add these environment variables (Project > Settings > Environment Variables), then redeploy:
+
+| Name | Value |
+| --- | --- |
+| `MONGODB_URI` | Your MongoDB Atlas connection string (allow `0.0.0.0/0` in Atlas network access) |
+| `MONGODB_DB` | `crickSha` |
+| `ADMIN_USERNAME` | Owner login name |
+| `ADMIN_PASSWORD` | Owner password |
+| `ADMIN_WHATSAPP` | Your number in international format without `+`, for example `96890000000` |
+| `SESSION_SECRET` | A long random string that signs the sign-in cookie |
+
+To try it locally: `npm install`, set the same variables, then `node server/dev.js` and open http://localhost:3000.
+Vercel limits a request or response to about 4.5 MB, so keep player photos small (the site already shrinks them).
+
+The Docker/Cloud Run version (`Dockerfile`) keeps working unchanged.

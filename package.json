@@ -1,0 +1,16 @@
+{
+  "name": "crick-sha-auction",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Crick Sha Auction Arena. Static front end in public/ and the API in api/ and server/ for Vercel (the ASP.NET Core version in this repo runs from the Dockerfile).",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "dev": "node server/dev.js",
+    "start": "node server/dev.js"
+  },
+  "dependencies": {
+    "mongodb": "^6.10.0"
+  }
+}

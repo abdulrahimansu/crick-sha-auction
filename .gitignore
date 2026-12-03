@@ -7,3 +7,7 @@ App_Data/
 publish/
 *.zip
 appsettings.Development.json
+node_modules/
+.vercel/
+.env
+.env.*

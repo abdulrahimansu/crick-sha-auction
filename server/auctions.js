@@ -1,0 +1,456 @@
+'use strict';
+
+// Auction rules and storage. This is a line-by-line port of Services/AuctionStore.cs so the Vercel
+// (Node.js) deployment behaves exactly like the ASP.NET one, on the same MongoDB documents.
+
+const crypto = require('crypto');
+const { collection } = require('./db');
+const { need, notFound, forbidden, conflict } = require('./errors');
+
+const COLORS = ['#8b5cf6', '#22c8f6', '#f5aa4d', '#f16c96', '#50d6a1', '#8296ff'];
+const guid = () => crypto.randomUUID().replace(/-/g, '');
+const isGuid = (id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
+const nowIso = () => new Date().toISOString();
+/** Milliseconds for an ISO timestamp (the .NET app wrote 7 fraction digits; JavaScript wants at most 3). */
+const ms = (value) => Date.parse(String(value).replace(/(\.\d{3})\d+/, '$1'));
+const text = (value) => (value === null || value === undefined ? '' : String(value));
+
+// ---- Defaults ----------------------------------------------------------------------------------
+
+const newSettings = (overrides = {}) => ({
+  name: 'Crick Sha Premier League', sport: 'Cricket', presenter: 'Crick Sha Sports Club', date: '',
+  place: 'Muscat, Oman', logo: '', currency: 'OMR', teamCount: 4, playerCount: 24, iconCount: 4,
+  rosterSize: 6, iconLimit: 1, basePrice: 100, iconBasePrice: 250, budget: 5000, increment: 50, ...overrides
+});
+
+const SETTING_NUMBERS = ['teamCount', 'playerCount', 'iconCount', 'rosterSize', 'iconLimit', 'budget', 'basePrice', 'iconBasePrice', 'increment'];
+const SETTING_TEXT = ['name', 'sport', 'presenter', 'date', 'place', 'logo', 'currency'];
+
+const newPlayer = (fields = {}) => ({
+  id: guid(), name: '', club: '', place: '', battingStyle: '', bowlingStyle: '', phone: '', photo: '',
+  icon: false, basePrice: null, status: 'Available', soldTo: null, soldFor: 0, ...fields
+});
+
+const newTeam = (fields = {}) => ({ id: guid(), name: '', color: '#8b5cf6', token: guid(), ...fields });
+
+// ---- Storage -----------------------------------------------------------------------------------
+
+const auctions = () => collection('auctions');
+
+async function loadRoom(id) {
+  if (!isGuid(id)) throw notFound('This auction link does not exist.');
+  const doc = await (await auctions()).findOne({ _id: id });
+  if (!doc) throw notFound('This auction link does not exist.');
+  const { _id, ...room } = doc;
+  room.teams ||= [];
+  room.players ||= [];
+  room.bids ||= [];
+  room.results ||= [];
+  room.registrations ||= [];
+  room.revision = Number(room.revision || 0);
+  if (!room.registrationToken) {
+    // Auctions created before player registration existed get their link the first time they are opened.
+    room.registrationToken = guid();
+    await (await auctions()).updateOne({ _id: id }, { $set: { registrationToken: room.registrationToken } });
+  }
+  return room;
+}
+
+/** Writes the auction. With `expected`, it only succeeds if nobody changed the auction since it was loaded. */
+async function saveRoom(room, expected) {
+  const checked = expected !== undefined;
+  const result = await (await auctions()).replaceOne(
+    checked ? { _id: room.id, revision: expected } : { _id: room.id },
+    { _id: room.id, ...room },
+    { upsert: !checked });
+  if (checked && result.matchedCount === 0)
+    throw conflict('The auction changed. Check the updated state and try again.');
+}
+
+async function revisionOf(id) {
+  if (!isGuid(id)) throw notFound('This auction link does not exist.');
+  const doc = await (await auctions()).findOne({ _id: id }, { projection: { revision: 1 } });
+  if (!doc) throw notFound('This auction link does not exist.');
+  return Number(doc.revision || 0);
+}
+
+const isLocked = (room) => !!room.completed || (!!room.expiresAt && Date.now() > ms(room.expiresAt));
+
+// ---- Public operations -------------------------------------------------------------------------
+
+async function create(demo, accountId = null, validityDays = 0) {
+  const now = Date.now();
+  const room = {
+    id: guid(), hostToken: guid(), revision: 0, demo: !!demo, accountId, createdAt: new Date(now).toISOString(),
+    expiresAt: null, completed: false, completedAt: null, registrationToken: guid(), registrationOpen: true,
+    registrations: [], settings: newSettings(), teams: [], players: [], activePlayer: null, bids: [], results: []
+  };
+  if (!demo && validityDays > 0) room.expiresAt = new Date(now + validityDays * 86_400_000).toISOString();
+  if (demo) {
+    const names = ['Muscat Mavericks', 'Sohar Strikers', 'Seeb Super Kings', 'Nizwa Titans'];
+    room.teams.push(...names.map((name, i) => newTeam({ name, color: COLORS[i] })));
+    room.players.push(
+      newPlayer({ name: 'Arjun Menon', club: 'Muscat XI', battingStyle: 'Right-hand bat', bowlingStyle: 'Right-arm off spin', icon: true }),
+      newPlayer({ name: 'Omar Al Lawati', club: 'Coastal XI', battingStyle: 'Right-hand bat', bowlingStyle: 'Right-arm fast' }),
+      newPlayer({ name: 'Rizwan Ahmed', club: 'Capital XI', battingStyle: 'Left-hand bat', bowlingStyle: 'Does not bowl' }),
+      newPlayer({ name: 'Sameer Khan', club: 'Sohar XI', battingStyle: 'Right-hand bat', bowlingStyle: 'Does not bowl' }),
+      newPlayer({ name: 'Fahad Al Harthy', club: 'Nizwa XI', battingStyle: 'Left-hand bat', bowlingStyle: 'Left-arm orthodox' }),
+      newPlayer({ name: 'Nikhil Thomas', club: 'Seeb XI', battingStyle: 'Right-hand bat', bowlingStyle: 'Right-arm medium' }));
+    room.activePlayer = room.players[0].id;
+  } else {
+    room.settings = newSettings({ name: 'New Tournament', sport: '', presenter: '', place: '', currency: 'OMR' });
+  }
+  await saveRoom(room);
+  return { id: room.id, token: room.hostToken, state: view(room, room.hostToken) };
+}
+
+/** Lightweight description of auctions for account dashboards, in the order of the given ids. */
+async function summaries(ids) {
+  if (!ids.length) return [];
+  const docs = await (await auctions()).find({ _id: { $in: ids } }, {
+    projection: { 'settings.name': 1, 'settings.sport': 1, demo: 1, completed: 1, createdAt: 1, expiresAt: 1, completedAt: 1, hostToken: 1 }
+  }).toArray();
+  const byId = new Map(docs.map((doc) => [doc._id, doc]));
+  return ids.map((id) => byId.get(id)).filter(Boolean).map((doc) => ({
+    id: doc._id, name: doc.settings?.name ?? '', sport: doc.settings?.sport ?? '', demo: !!doc.demo,
+    completed: !!doc.completed, locked: isLocked(doc), createdAt: doc.createdAt ?? null,
+    expiresAt: doc.expiresAt ?? null, completedAt: doc.completedAt ?? null, hostToken: doc.hostToken
+  }));
+}
+
+async function read(id, token, since) {
+  // Polling clients usually have the latest revision already, so check it without loading the whole auction.
+  if (since !== null && since !== undefined && (await revisionOf(id)) === since) return null;
+  return view(await loadRoom(id), token);
+}
+
+async function change(id, token, command) {
+  const room = await loadRoom(id);
+  const host = !!token && token === room.hostToken;
+  const ownTeam = token ? room.teams.find((team) => team.token === token) : undefined;
+  if (!host && (!ownTeam || command.action !== 'bid')) throw forbidden();
+  need(!isLocked(room), room.completed
+    ? 'This auction has finished and is read-only. Please contact admin to run a new auction.'
+    : 'This auction\'s time window has ended and it is read-only. Please contact admin to run a new auction.');
+  need(Number(command.revision) === room.revision, 'The auction changed. Check the updated state and try again.');
+  const before = room.revision;
+  if (command.action === 'bid')
+    placeBid(room, host ? command.teamId : ownTeam.id, command.playerId, command.amount);
+  else
+    applyHostCommand(room, command);
+  room.revision++;
+  await saveRoom(room, before);
+  return view(room, token);
+}
+
+// ---- Host commands -----------------------------------------------------------------------------
+
+function applyHostCommand(room, command) {
+  const settings = room.settings;
+  switch (command.action) {
+    case 'settings': {
+      need(command.settings && typeof command.settings === 'object', 'Settings are required.');
+      const next = readSettings(command.settings);
+      validateSettings(room, next);
+      room.settings = next;
+      break;
+    }
+    case 'team': {
+      const draft = command.team;
+      need(draft && typeof draft === 'object', 'Enter team details.');
+      let team = room.teams.find((item) => item.id === draft.id);
+      if (!team) {
+        need(room.teams.length < settings.teamCount, 'The configured team limit has been reached.');
+        team = newTeam();
+        room.teams.push(team);
+      }
+      team.name = clean(draft.name, 70, true);
+      const color = text(draft.color);
+      need(/^#[0-9a-fA-F]{6}$/.test(color), 'Choose a valid team color.');
+      team.color = color;
+      break;
+    }
+    case 'deleteTeam':
+      need(!room.players.some((player) => player.soldTo === command.teamId)
+        && !room.bids.some((bid) => bid.teamId === command.teamId), 'Teams with auction activity cannot be removed.');
+      room.teams = room.teams.filter((team) => team.id !== command.teamId);
+      break;
+    case 'player': {
+      const draft = command.player;
+      need(draft && typeof draft === 'object', 'Enter player details.');
+      let player = room.players.find((item) => item.id === draft.id);
+      if (!player) {
+        need(room.players.length < settings.playerCount, 'The configured player limit has been reached.');
+        player = newPlayer();
+        room.players.push(player);
+      }
+      need(player.status !== 'Sold' && player.id !== room.activePlayer,
+        'Finish the current lot before editing it. Sold profiles preserve the auction record.');
+      need(!draft.icon || room.players.filter((item) => item.icon && item.id !== player.id).length < settings.iconCount,
+        'The configured icon player limit has been reached.');
+      player.name = clean(draft.name, 80, true);
+      player.club = clean(draft.club, 80, false);
+      player.place = clean(draft.place, 80, false);
+      player.battingStyle = clean(draft.battingStyle, 60, false);
+      player.bowlingStyle = clean(draft.bowlingStyle, 60, false);
+      player.phone = cleanPhone(room, draft.phone, player.id, false);
+      player.photo = image(draft.photo);
+      player.icon = draft.icon === true;
+      break;
+    }
+    case 'deletePlayer':
+      // Host correction tool: a player can be removed even after being sold (the team gets the budget and place back).
+      need(room.activePlayer !== command.playerId, 'Close the live lot before removing this player.');
+      room.players = room.players.filter((player) => player.id !== command.playerId);
+      room.registrations = room.registrations.filter((item) => item.playerId !== command.playerId);
+      room.results = room.results.filter((result) => result.playerId !== command.playerId);
+      room.bids = room.bids.filter((bid) => bid.playerId !== command.playerId);
+      break;
+    case 'resetPlayer': {
+      // Host correction tool: make a sold, held or unsold player "unbid" again, as if never auctioned.
+      need(room.activePlayer !== command.playerId, 'Close the live lot before resetting this player.');
+      const resetting = room.players.find((item) => item.id === command.playerId);
+      need(!!resetting, 'That player no longer exists.');
+      resetting.status = 'Available';
+      resetting.soldTo = null;
+      resetting.soldFor = 0;
+      room.results = room.results.filter((result) => result.playerId !== resetting.id);
+      room.bids = room.bids.filter((bid) => bid.playerId !== resetting.id);
+      break;
+    }
+    case 'registration':
+      need(typeof command.open === 'boolean', 'Choose whether registration is open.');
+      room.registrationOpen = command.open;
+      break;
+    case 'start': {
+      need(room.activePlayer === null || room.activePlayer === undefined, 'Finish or hold the current lot first.');
+      const queued = room.players.find((item) => item.id === command.playerId && item.status !== 'Sold');
+      need(!!queued, 'Choose an available, held, or unsold player.');
+      queued.status = 'Available';
+      room.activePlayer = queued.id;
+      break;
+    }
+    case 'hold':
+    case 'unsold':
+    case 'sold':
+      closeLot(room, command.playerId, command.action);
+      break;
+    case 'finish':
+      need(room.activePlayer === null || room.activePlayer === undefined, 'Sell, hold, or close the current lot before finishing the auction.');
+      room.completed = true;
+      room.completedAt = nowIso();
+      break;
+    default:
+      throw conflict('Unknown auction action.');
+  }
+}
+
+function placeBid(room, teamId, playerId, amount) {
+  const player = active(room, playerId);
+  const team = room.teams.find((item) => item.id === teamId);
+  need(!!team, 'Select a team.');
+  const top = currentBid(room, player.id);
+  const settings = room.settings;
+  const opening = player.basePrice ?? (player.icon ? settings.iconBasePrice : settings.basePrice);
+  const minimum = top ? top.amount + settings.increment : opening;
+  need(top?.teamId !== teamId, 'This team is already leading.');
+  need(Number.isSafeInteger(amount) && amount >= minimum && amount <= 1_000_000_000,
+    `The minimum bid is ${minimum.toLocaleString('en-US')}.`);
+  const roster = room.players.filter((item) => item.soldTo === teamId);
+  need(roster.length < settings.rosterSize, 'This team\'s roster is full.');
+  need(!player.icon || roster.filter((item) => item.icon).length < settings.iconLimit, 'This team has reached its icon limit.');
+  need(amount <= settings.budget - roster.reduce((sum, item) => sum + item.soldFor, 0), 'This bid exceeds the remaining team budget.');
+  room.bids.push({ playerId: player.id, teamId: team.id, amount, at: nowIso() });
+}
+
+function currentBid(room, playerId) {
+  const lastResult = [...room.results].reverse().find((result) => result.playerId === playerId);
+  const after = lastResult ? ms(lastResult.at) : -Infinity;
+  return [...room.bids].reverse().find((bid) => bid.playerId === playerId && (!lastResult || ms(bid.at) > after)) ?? null;
+}
+
+function active(room, playerId) {
+  need(!!room.activePlayer && room.activePlayer === playerId, 'This lot is no longer active.');
+  return room.players.find((player) => player.id === playerId);
+}
+
+function closeLot(room, playerId, action) {
+  const player = active(room, playerId);
+  const bid = currentBid(room, player.id);
+  if (action === 'sold') {
+    need(!!bid, 'A player needs a valid bid before being sold.');
+    player.soldTo = bid.teamId;
+    player.soldFor = bid.amount;
+  }
+  if (action === 'unsold') need(!bid, 'Hold the lot first to clear its active bids.');
+  player.status = action === 'sold' ? 'Sold' : action === 'hold' ? 'Held' : 'Unsold';
+  room.results.push({ playerId: player.id, status: player.status, teamId: player.soldTo ?? null, amount: player.soldFor, at: nowIso() });
+  room.activePlayer = null;
+}
+
+/** Builds a Settings object from the request: known fields only, numbers as whole numbers. */
+function readSettings(raw) {
+  const next = newSettings();
+  for (const key of SETTING_TEXT) if (key in raw) next[key] = raw[key] === null ? '' : text(raw[key]);
+  for (const key of SETTING_NUMBERS) {
+    if (!(key in raw)) continue;
+    const value = Number(raw[key]);
+    need(Number.isSafeInteger(value), 'Check the numbers in the settings: they must be whole numbers.');
+    next[key] = value;
+  }
+  return next;
+}
+
+function validDateTime(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [, y, mo, d, h, mi] = match.map(Number);
+  const date = new Date(Date.UTC(y, mo - 1, d, h, mi));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d && h < 24 && mi < 60;
+}
+
+function validateSettings(room, settings) {
+  settings.name = clean(settings.name, 90, true);
+  settings.sport = clean(settings.sport, 55, false);
+  settings.presenter = clean(settings.presenter, 80, false);
+  settings.place = clean(settings.place, 100, false);
+  settings.date = clean(settings.date, 30, false);
+  need(settings.date.length === 0 || validDateTime(settings.date), 'Enter a valid event date and time.');
+  settings.currency = clean(settings.currency, 8, true);
+  settings.logo = image(settings.logo);
+  need(settings.teamCount >= room.teams.length && settings.teamCount >= 1 && settings.teamCount <= 64,
+    'Team count must be 1–64 and cover the teams already registered.');
+  need(settings.playerCount >= room.players.length && settings.playerCount >= 1 && settings.playerCount <= 500,
+    'Player count must be 1–500 and cover registered players.');
+  need(settings.iconCount >= room.players.filter((player) => player.icon).length && settings.iconCount <= settings.playerCount,
+    'Icon count must cover registered icons and fit within the player count.');
+  need(settings.rosterSize >= 1 && settings.rosterSize <= 500 && settings.iconLimit >= 0 && settings.iconLimit <= settings.rosterSize,
+    'Check the roster size and icon limit.');
+  need([settings.basePrice, settings.iconBasePrice, settings.budget, settings.increment].every((amount) => amount > 0 && amount <= 1_000_000_000),
+    'Prices, budget, and increment must be positive whole numbers.');
+  need(settings.basePrice <= settings.budget && settings.iconBasePrice <= settings.budget, 'Base prices must fit within the team budget.');
+  const lead = room.activePlayer ? currentBid(room, room.activePlayer) : null;
+  const leadingIcon = room.players.some((player) => player.id === room.activePlayer && player.icon);
+  for (const team of room.teams) {
+    const roster = room.players.filter((player) => player.soldTo === team.id);
+    const leading = lead?.teamId === team.id;
+    need(roster.length + (leading ? 1 : 0) <= settings.rosterSize
+      && roster.filter((player) => player.icon).length + (leading && leadingIcon ? 1 : 0) <= settings.iconLimit
+      && roster.reduce((sum, player) => sum + player.soldFor, 0) + (leading ? lead.amount : 0) <= settings.budget,
+    'New limits must cover completed sales and the leading bid.');
+  }
+}
+
+// ---- Views -------------------------------------------------------------------------------------
+
+function view(room, token) {
+  const host = !!token && token === room.hostToken;
+  const teamId = (token && room.teams.find((team) => team.token === token)?.id) || null;
+  const lastResult = room.activePlayer ? [...room.results].reverse().find((result) => result.playerId === room.activePlayer) : null;
+  return {
+    id: room.id, demo: !!room.demo, revision: room.revision, settings: room.settings,
+    players: host ? room.players : room.players.map((player) => ({ ...player, phone: '' })),
+    activePlayer: room.activePlayer ?? null, results: room.results,
+    completed: !!room.completed, completedAt: room.completedAt ?? null, expiresAt: room.expiresAt ?? null, locked: isLocked(room),
+    registration: host ? {
+      open: !!room.registrationOpen, token: room.registrationToken,
+      count: room.registrations.length, status: registrationStatus(room)
+    } : null,
+    role: host ? 'host' : teamId ? 'team' : 'spectator',
+    teamId,
+    teams: room.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, token: host ? team.token : null })),
+    currentBid: room.activePlayer ? currentBid(room, room.activePlayer) : null,
+    bids: room.activePlayer
+      ? room.bids.filter((bid) => bid.playerId === room.activePlayer && (!lastResult || ms(bid.at) > ms(lastResult.at))).slice(-12).reverse()
+      : []
+  };
+}
+
+// ---- Player registration -----------------------------------------------------------------------
+
+function registrationStatus(room) {
+  if (isLocked(room)) return 'This tournament has finished, so registration is closed.';
+  if (!room.registrationOpen) return 'Registration is closed by the organizer.';
+  if (room.activePlayer || room.results.length > 0) return 'Registration closed because the auction has started.';
+  if (room.players.length >= room.settings.playerCount) return 'Registration is full. All player places have been taken.';
+  return null;
+}
+
+function checkRegistrationKey(room, key) {
+  const digest = (value) => crypto.createHash('sha256').update(text(value)).digest();
+  const expected = text(room.registrationToken);
+  if (expected.length === 0 || !crypto.timingSafeEqual(digest(expected), digest(key)))
+    throw notFound('This registration link is not valid.');
+}
+
+async function registrationInfo(id, key) {
+  const room = await loadRoom(id);
+  checkRegistrationKey(room, key);
+  const s = room.settings;
+  const closed = registrationStatus(room);
+  return {
+    name: s.name, sport: s.sport, presenter: s.presenter, place: s.place, date: s.date, logo: s.logo,
+    open: closed === null, message: closed, spotsLeft: Math.max(0, s.playerCount - room.players.length)
+  };
+}
+
+/** A player registers themselves; they appear straight away in the tournament's player pool. */
+async function register(id, key, request) {
+  // Many players may register at once, so a clash with another registration is simply retried.
+  for (let attempt = 0; ; attempt++) {
+    const room = await loadRoom(id);
+    checkRegistrationKey(room, key);
+    const closed = registrationStatus(room);
+    need(closed === null, closed ?? '');
+    need(request.consent === true, 'Please agree to the use of your details and photo in the auction.');
+    const name = clean(request.name, 80, true);
+    const phone = cleanPhone(room, request.phone, null, true);
+    const player = newPlayer({
+      name, club: clean(request.club, 80, false), place: clean(request.place, 80, false),
+      battingStyle: clean(request.battingStyle, 60, false), bowlingStyle: clean(request.bowlingStyle, 60, false),
+      phone, photo: image(request.photo)
+    });
+    room.players.push(player);
+    room.registrations.push({ playerId: player.id, phone, at: nowIso() });
+    const before = room.revision;
+    room.revision++;
+    try {
+      await saveRoom(room, before);
+      return { registered: true, name: player.name };
+    } catch (error) {
+      if (attempt >= 4 || error.status !== 409) throw error;
+    }
+  }
+}
+
+// ---- Validation helpers ------------------------------------------------------------------------
+
+/** Validates a contact number. A number can belong to only one player in a tournament. */
+function cleanPhone(room, value, exceptPlayerId, required) {
+  const phone = text(value).trim();
+  if (phone.length === 0) {
+    need(!required, 'Enter your contact number.');
+    return '';
+  }
+  need(/^\+?[0-9][0-9 \-()]{5,19}$/.test(phone), 'Enter a valid contact number (6–20 digits).');
+  const digits = phone.replace(/\D/g, '');
+  need(!room.players.some((item) => item.id !== exceptPlayerId && text(item.phone).replace(/\D/g, '') === digits),
+    'This contact number is already used by another player.');
+  return phone;
+}
+
+function clean(value, max, required) {
+  const trimmed = text(value).trim();
+  need(trimmed.length <= max && (!required || trimmed.length > 0), `Enter a value within ${max} characters.`);
+  return trimmed;
+}
+
+function image(value) {
+  const picture = text(value);
+  need(picture.length <= 360_000 && (picture.length === 0 ||
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(picture)),
+  'Choose a JPG, PNG, or WebP image within the upload limit.');
+  return picture;
+}
+
+module.exports = { create, summaries, read, change, registrationInfo, register, isLocked, loadRoom };

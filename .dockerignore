@@ -9,3 +9,7 @@ appsettings.Development.json
 .git
 *.zip
 *.user
+node_modules
+.vercel
+.env
+.env.*
