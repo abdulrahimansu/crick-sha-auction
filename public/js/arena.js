@@ -479,13 +479,13 @@ function playerCards() {
   const list = state.players.filter(p => (!poolStatus || playerStatus(p) === poolStatus) &&
     [p.name,p.club,p.place,p.battingStyle,p.bowlingStyle].join(' ').toLowerCase().includes(filter.toLowerCase()));
   if (!list.length) return empty('No players match this view.');
-  return `<section class="panel table-wrap"><table class="player-grid"><thead><tr><th>#</th><th>Player</th><th>Club / place</th><th>Style</th><th>Phone</th><th>Status</th><th>Sold to</th><th></th></tr></thead><tbody>${list.map((p, i) => {
+  return `<section class="panel table-wrap"><table class="player-grid"><colgroup><col class="c-n"><col class="c-player"><col class="c-club"><col class="c-style"><col class="c-phone"><col class="c-status"><col class="c-sold"><col class="c-act"></colgroup><thead><tr><th>#</th><th>Player</th><th>Club / place</th><th>Style</th><th>Phone</th><th>Status</th><th>Sold to</th><th></th></tr></thead><tbody>${list.map((p, i) => {
     const meta = [p.club, p.place].filter(Boolean).join(' · ') || '—';
     const status = playerStatus(p);
     const phone = p.phone ? `<a href="tel:${esc(p.phone.replace(/[^0-9+]/g,''))}">${esc(p.phone)}</a>` : '—';
     const sold = p.soldTo ? `${esc(teamFor(p.soldTo)?.name)} · ${money(p.soldFor)}` : '—';
     const actions = `${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}`;
-    return `<tr><td class="muted">${i + 1}</td><td><div class="player-cell">${avatar(p)}<strong>${esc(p.name)}</strong>${p.icon ? badge('★','icon') : ''}</div></td><td>${esc(meta)}</td><td class="small">${esc(styles(p)) || '—'}</td><td class="small">${phone}</td><td>${badge(status, status === 'Live' ? 'live' : status)}</td><td class="small">${sold}</td><td><div class="actions">${actions}</div></td></tr>`;
+    return `<tr><td class="muted">${i + 1}</td><td><div class="player-cell">${avatar(p)}<strong title="${esc(p.name)}">${esc(p.name)}</strong>${p.icon ? badge('★','icon') : ''}</div></td><td title="${esc(meta)}">${esc(meta)}</td><td class="small" title="${esc(styles(p))}">${esc(styles(p)) || '—'}</td><td class="small">${phone}</td><td>${badge(status, status === 'Live' ? 'live' : status)}</td><td class="small" title="${sold.replace(/<[^>]*>/g,'')}">${sold}</td><td><div class="actions">${actions}</div></td></tr>`;
   }).join('')}</tbody></table></section>`;
 }
 function registrationPanel() {
