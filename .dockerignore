@@ -1,0 +1,11 @@
+# Keep local build output, local data, and the dev-only settings out of the container image.
+**/bin
+**/obj
+**/.vs
+publish
+publish.zip
+App_Data
+appsettings.Development.json
+.git
+*.zip
+*.user
