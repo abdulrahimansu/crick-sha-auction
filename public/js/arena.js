@@ -484,7 +484,7 @@ function registrationPanel() {
   const reg = state.registration;
   if (!reg) return '';
   const open = reg.open && !reg.status;
-  const note = reg.status ?? 'Players who use the link are added to this list automatically. Registration closes by itself when the first lot opens or the player limit is reached.';
+  const note = reg.status ?? 'Players who use the link are added to this list automatically. Registration stays open while bidding runs and closes by itself when the player limit is reached.';
   return `<div style="margin-bottom:16px">${panel('Player registration',
     `<p class="muted small">${esc(note)}</p><div class="actions">${btn('Copy registration link','copyRegister','primary')}${btn(reg.open ? 'Close registration' : 'Open registration','toggleRegistration','subtle')}<span class="small muted">${reg.count} registered through the link</span></div>`,
     badge(open ? 'Open' : 'Closed', open ? 'live' : 'Held'))}</div>`;

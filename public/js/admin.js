@@ -51,7 +51,8 @@ function auctionLines(account) {
   return `<div class="auction-lines">${account.auctions.map(auction => {
     const state = auction.completed ? 'Finished' : auction.locked ? 'Time ended' : 'Live';
     const link = `/?room=${encodeURIComponent(auction.id)}&manage=1#host=${encodeURIComponent(auction.hostToken)}`;
-    return `<div class="small"><a href="${link}" target="_blank" rel="noopener">${esc(auction.name || 'Auction')}</a> · ${esc(state)}${auction.expiresAt && !auction.locked ? ` · closes ${esc(when(auction.expiresAt))}` : ''}</div>`;
+    const reopen = auction.locked ? ` ${btn('Reopen', 'reopenAuction', 'tiny green', auction.id)}` : '';
+    return `<div class="small"><a href="${link}" target="_blank" rel="noopener">${esc(auction.name || 'Auction')}</a> · ${esc(state)}${auction.expiresAt && !auction.locked ? ` · closes ${esc(when(auction.expiresAt))}` : ''}${reopen}</div>`;
   }).join('')}</div>`;
 }
 
@@ -161,6 +162,11 @@ const handlers = {
     const account = find(id);
     if (account && confirm(`Approve a new auction for ${account.displayName}?`))
       act(() => request(`/api/admin/accounts/${id}/renew`, { method: 'POST', body: {} }), 'Renewed. The customer can create one more auction.');
+  },
+  reopenAuction: (id) => {
+    const auction = accounts.flatMap(account => account.auctions).find(item => item.id === id);
+    if (auction && confirm(`Reopen "${auction.name || 'this auction'}"? Bidding and player registration will work again.${auction.completed ? '' : ' Its time window will be extended.'}`))
+      act(() => request(`/api/admin/auctions/${encodeURIComponent(id)}/reopen`, { method: 'POST', body: {} }), 'Auction reopened.');
   },
   disable: (id) => {
     const account = find(id);

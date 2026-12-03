@@ -143,6 +143,26 @@ async function change(id, token, command) {
   return view(room, token);
 }
 
+/**
+ * Owner action: makes a finished (or timed-out) auction live again, with everything it already holds.
+ * When the time window has run out it is extended by `days` (default 3) from now.
+ */
+async function reopen(id, days) {
+  const room = await loadRoom(id);
+  need(isLocked(room), 'This auction is already open.');
+  const before = room.revision;
+  const windowEnded = !!room.expiresAt && Date.now() > ms(room.expiresAt);
+  room.completed = false;
+  room.completedAt = null;
+  if (windowEnded) {
+    const extend = Number.isInteger(days) && days >= 1 && days <= 60 ? days : 3;
+    room.expiresAt = new Date(Date.now() + extend * 86_400_000).toISOString();
+  }
+  room.revision++;
+  await saveRoom(room, before);
+  return { id: room.id, name: room.settings?.name ?? '', expiresAt: room.expiresAt ?? null, accountId: room.accountId ?? null };
+}
+
 // ---- Host commands -----------------------------------------------------------------------------
 
 function applyHostCommand(room, command) {
@@ -371,7 +391,7 @@ function view(room, token) {
 function registrationStatus(room) {
   if (isLocked(room)) return 'This tournament has finished, so registration is closed.';
   if (!room.registrationOpen) return 'Registration is closed by the organizer.';
-  if (room.activePlayer || room.results.length > 0) return 'Registration closed because the auction has started.';
+  // Registration stays open while bidding is running, so the player pool can still reach its target.
   if (room.players.length >= room.settings.playerCount) return 'Registration is full. All player places have been taken.';
   return null;
 }
@@ -453,4 +473,4 @@ function image(value) {
   return picture;
 }
 
-module.exports = { create, summaries, read, change, registrationInfo, register, isLocked, loadRoom };
+module.exports = { create, summaries, read, change, reopen, registrationInfo, register, isLocked, loadRoom };

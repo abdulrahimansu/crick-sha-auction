@@ -99,6 +99,38 @@ function jar() {
   r = await anon('GET', `/api/register/${auctionId}`, undefined, { 'x-registration-key': 'wrong' });
   check('wrong registration key is refused', r.status === 404, JSON.stringify(r));
 
+  // Registration keeps working while bidding runs; finishing locks it; the owner can reopen the auction.
+  const host = (command) => anon('POST', `/api/auctions/${auctionId}/commands`, command, { 'x-auction-key': hostToken });
+  const rev = async () => (await anon('GET', `/api/auctions/${auctionId}`, undefined, { 'x-auction-key': hostToken })).json;
+  let state = await rev();
+  r = await host({ action: 'player', revision: state.revision, player: { name: 'Lot Player' } });
+  check('host can add a player', r.status === 200, JSON.stringify(r).slice(0, 200));
+  const lotId = r.json?.players?.find((p) => p.name === 'Lot Player')?.id;
+  r = await host({ action: 'start', revision: r.json?.revision, playerId: lotId });
+  check('host can open a lot', r.status === 200 && r.json?.activePlayer === lotId, JSON.stringify(r).slice(0, 200));
+  r = await anon('GET', `/api/register/${auctionId}`, undefined, { 'x-registration-key': registrationToken });
+  check('registration is still open while a lot is live', r.json?.open === true, JSON.stringify(r));
+  r = await anon('POST', `/api/register/${auctionId}`, { name: 'Late Player', phone: '+96893334444', consent: true }, { 'x-registration-key': registrationToken });
+  check('a player can register while bidding is running', r.status === 200 && r.json?.registered === true, JSON.stringify(r));
+  state = await rev();
+  r = await owner('POST', `/api/admin/auctions/${auctionId}/reopen`, {});
+  check('an open auction cannot be reopened', r.status === 409, JSON.stringify(r));
+  r = await host({ action: 'hold', revision: state.revision, playerId: lotId });
+  r = await host({ action: 'finish', revision: r.json?.revision });
+  check('host can finish the auction', r.status === 200 && r.json?.completed === true, JSON.stringify(r).slice(0, 200));
+  r = await anon('POST', `/api/register/${auctionId}`, { name: 'Too Late', phone: '+96895556666', consent: true }, { 'x-registration-key': registrationToken });
+  check('registration is closed once the auction is finished', r.status === 409, JSON.stringify(r));
+  r = await customer('POST', `/api/admin/auctions/${auctionId}/reopen`, {});
+  check('a customer cannot reopen an auction', r.status === 401, JSON.stringify(r));
+  r = await owner('POST', `/api/admin/auctions/${auctionId}/reopen`, {});
+  check('owner can reopen a finished auction', r.status === 200 && r.json?.reopened === true, JSON.stringify(r));
+  state = await rev();
+  check('the reopened auction is live again and keeps its data', state.completed === false && state.locked === false && state.players.length === 3, JSON.stringify({ c: state.completed, l: state.locked, n: state.players?.length }));
+  r = await host({ action: 'start', revision: state.revision, playerId: lotId });
+  check('bidding works again after reopening', r.status === 200 && r.json?.activePlayer === lotId, JSON.stringify(r).slice(0, 200));
+  r = await anon('POST', `/api/register/${auctionId}`, { name: 'Back Again', phone: '+96897778888', consent: true }, { 'x-registration-key': registrationToken });
+  check('registration works again after reopening', r.status === 200, JSON.stringify(r));
+
   r = await owner('POST', `/api/admin/accounts/${accountId}/renew`, {});
   check('owner can renew an account', r.status === 200 && r.json?.credits === 1, JSON.stringify(r).slice(0, 200));
   r = await owner('POST', `/api/admin/accounts/${accountId}/disabled`, { disabled: true });

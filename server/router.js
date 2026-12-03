@@ -116,11 +116,15 @@ async function adminRoute(req, res, parts, method) {
   const isOwner = sessions.read(req)?.role === sessions.OWNER;
   if (first === 'me' && method === 'GET') return send(res, 200, { signedIn: isOwner });
 
-  const known = first === 'audit' || first === 'accounts';
+  const known = first === 'audit' || first === 'accounts' || first === 'auctions';
   if (!known) return send(res, 404, { error: 'Not found.' });
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
 
   if (first === 'audit' && method === 'GET') return send(res, 200, await accounts.recentAudit(40));
+  if (first === 'auctions' && id && action === 'reopen' && method === 'POST') {
+    const body = await readBody(req);
+    return send(res, 200, await accounts.reopenAuction(id, Number.isInteger(body.days) ? body.days : null));
+  }
   if (first === 'accounts' && !id) {
     if (method === 'GET') return send(res, 200, await accounts.listForAdmin());
     if (method === 'POST') {

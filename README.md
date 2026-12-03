@@ -31,7 +31,8 @@ The server validates bids against the latest lot, minimum increment, team budget
 
 Each tournament has one **player registration link**. Copy it from **Player Pool** (or **Teams**, or **Share links**) and send it to players. Players open it on their phones, fill in name, club name, batting style, bowling style, contact number, optional photo, and agree to the consent line. They join the tournament's **Player Pool** immediately, and the host sees their contact number on the player card (contact numbers are never sent to teams or spectators).
 
-- Registration closes by itself when the first lot opens, when the player limit is reached, or when the auction finishes. The host can also close or reopen it at any time.
+- (Node.js/Vercel version) Registration stays open while bidding is running. It closes by itself only when the player limit is reached or when the auction finishes. The host can also close or reopen it at any time. (The ASP.NET version still closes registration when the first lot opens.)
+- (Node.js/Vercel version) The owner can press **Reopen** next to a finished or timed-out auction in the admin panel. The auction becomes live again with everything it holds; if its time window had run out, it is extended by the account's window.
 - A phone number can register only once. If the host removes a player who has no auction activity, that phone number can register again.
 - Registrations are stored with the auction in MongoDB (the auction's document). Each connection is limited to 12 registrations per hour.
 

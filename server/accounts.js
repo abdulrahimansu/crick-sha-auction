@@ -208,6 +208,16 @@ async function remove(id) {
   await audit('owner', 'deleted account', account.username);
 }
 
+/** Reopens a finished or timed-out auction. A lapsed time window is extended by the owning account's window. */
+async function reopenAuction(auctionId, days) {
+  const room = await auctions.loadRoom(auctionId);
+  let window = days;
+  if ((window === null || window === undefined) && room.accountId) window = (await get(room.accountId))?.validityDays;
+  const reopened = await auctions.reopen(auctionId, window);
+  await audit('owner', 'reopened auction', reopened.name ? `${reopened.name} (${auctionId})` : auctionId);
+  return { reopened: true, id: reopened.id, expiresAt: reopened.expiresAt };
+}
+
 // ---- Audit log ------------------------------------------------------------------------------------
 
 /** The most recent audit lines, newest first. */
@@ -249,5 +259,6 @@ async function describeOne(account) {
 
 module.exports = {
   authenticate, authenticateOwner, ownerConfigured, get, startAuction, listForAdmin, create, renew, setDisabled, resetPassword, remove,
+  reopenAuction,
   recentAudit, audit, describeOne
 };
