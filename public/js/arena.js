@@ -477,7 +477,11 @@ const playerSub = (p) => [p.club, p.place, p.battingStyle, p.bowlingStyle].filte
 function playerCards() {
   const list = state.players.filter(p => (!poolStatus || playerStatus(p) === poolStatus) &&
     [p.name,p.club,p.place,p.battingStyle,p.bowlingStyle].join(' ').toLowerCase().includes(filter.toLowerCase()));
-  return list.length ? list.map(p => `<article class="panel profile-card"><div class="profile-top">${avatar(p)}<div><h2>${esc(p.name)}</h2><p class="muted small">${esc(p.club || 'Club not set')}</p></div></div><div class="actions">${badge(playerStatus(p), playerStatus(p) === 'Live' ? 'live' : playerStatus(p))}${p.icon ? badge('★ Icon','icon') : ''}</div><dl class="facts"><dt>Place</dt><dd>${esc(p.place || '—')}</dd><dt>Batting</dt><dd>${esc(p.battingStyle || '—')}</dd><dt>Bowling</dt><dd>${esc(p.bowlingStyle || '—')}</dd>${p.phone ? `<dt>Contact</dt><dd><a href="tel:${esc(p.phone.replace(/[^0-9+]/g,''))}">${esc(p.phone)}</a></dd>` : ''}</dl>${p.soldTo ? `<p>${esc(teamFor(p.soldTo)?.name)} · ${money(p.soldFor)}</p>` : ''}<div class="actions">${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}</div></article>`).join('') : empty('No players match this view.');
+  return list.length ? list.map(p => {
+    const meta = [p.club, p.place].filter(Boolean).join(' · ') || '—';
+    const style = styles(p);
+    return `<article class="panel profile-card"><div class="profile-top">${avatar(p)}<div class="grow"><h2>${esc(p.name)}</h2><p class="muted small">${esc(meta)}</p></div><div class="profile-badges">${badge(playerStatus(p), playerStatus(p) === 'Live' ? 'live' : playerStatus(p))}${p.icon ? badge('★','icon') : ''}</div></div>${style ? `<p class="muted small">${esc(style)}</p>` : ''}${p.phone ? `<p class="small"><a href="tel:${esc(p.phone.replace(/[^0-9+]/g,''))}">${esc(p.phone)}</a></p>` : ''}${p.soldTo ? `<p class="small">${esc(teamFor(p.soldTo)?.name)} · ${money(p.soldFor)}</p>` : ''}<div class="actions">${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}</div></article>`;
+  }).join('') : empty('No players match this view.');
 }
 
 function registrationPanel() {
@@ -492,7 +496,7 @@ function registrationPanel() {
 
 function players() {
   const icons = state.players.filter(p => p.icon).length;
-  return registrationPanel() + heading('Player Pool', `${state.players.length}/${state.settings.playerCount} players · ${icons}/${state.settings.iconCount} icon players`,btn('Add player','addPlayer','primary')) +
+  return registrationPanel() + heading('Player Pool', `${state.players.length}/${state.settings.playerCount} players · ${icons}/${state.settings.iconCount} icon players`,`<div class="actions">${btn('Shuffle','shuffle','subtle', '', state.players.length < 2)}${btn('Add player','addPlayer','primary')}</div>`) +
     `<div class="filters"><input id="player-filter" class="search" type="search" aria-label="Search players" placeholder="Search by name, club or style" value="${esc(filter)}"><label class="control"><select id="pool-status" class="filter-select" aria-label="Player status"><option value="">All statuses</option>${['Available','Live','Held','Unsold','Sold'].map(s=>`<option ${s===poolStatus?'selected':''}>${s}</option>`).join('')}</select></label></div><div class="cards" id="player-cards">${playerCards()}</div>`;
 }
 
@@ -730,6 +734,7 @@ const handlers = {
   copyDisplay:()=>copy(link('display')),
   copyRegister:()=>copy(link('register')),
   toggleRegistration:()=>command('registration',{open:!state.registration.open},state.registration.open ? 'Registration closed.' : 'Registration opened.'),
+  shuffle:()=>{ if (confirm('Shuffle the player list into a random order? The queue follows this order.')) command('shuffle',{},'Players shuffled.'); },
   copyHost:()=>copy(link('host')),
   start:target=>command('start',{playerId:target},'Lot opened.'),
   sold:target=>confirmAction('sold',target,'Mark player sold',`Award ${playerFor(target).name} to ${teamFor(state.currentBid.teamId).name} for ${state.currentBid.amount.toLocaleString()} ${state.settings.currency}?`),

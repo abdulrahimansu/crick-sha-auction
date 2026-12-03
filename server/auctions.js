@@ -242,6 +242,19 @@ function applyHostCommand(room, command) {
       need(typeof command.open === 'boolean', 'Choose whether registration is open.');
       room.registrationOpen = command.open;
       break;
+    case 'shuffle': {
+      need(room.players.length > 1, 'Add at least two players before shuffling.');
+      // The live lot stays first so the open player does not jump. Everyone else is put in a random order,
+      // which is also the order they appear in the queue.
+      const live = room.players.find((player) => player.id === room.activePlayer);
+      const rest = room.players.filter((player) => player !== live);
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = crypto.randomInt(i + 1);
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      room.players = live ? [live, ...rest] : rest;
+      break;
+    }
     case 'start': {
       need(room.activePlayer === null || room.activePlayer === undefined, 'Finish or hold the current lot first.');
       const queued = room.players.find((item) => item.id === command.playerId && item.status !== 'Sold');
