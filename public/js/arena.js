@@ -1,4 +1,5 @@
 import { soldPoster, squadPoster, topBuyResult, canvasBlob } from '/js/poster.js';
+import { buildXlsx, buildPdf, saveBlob } from '/js/export.js';
 
 const $ = (id) => document.getElementById(id);
 const content = $('content');
@@ -477,13 +478,16 @@ const playerSub = (p) => [p.club, p.place, p.battingStyle, p.bowlingStyle].filte
 function playerCards() {
   const list = state.players.filter(p => (!poolStatus || playerStatus(p) === poolStatus) &&
     [p.name,p.club,p.place,p.battingStyle,p.bowlingStyle].join(' ').toLowerCase().includes(filter.toLowerCase()));
-  return list.length ? list.map(p => {
+  if (!list.length) return empty('No players match this view.');
+  return `<section class="panel table-wrap"><table class="player-grid"><thead><tr><th>#</th><th>Player</th><th>Club / place</th><th>Style</th><th>Phone</th><th>Status</th><th>Sold to</th><th></th></tr></thead><tbody>${list.map((p, i) => {
     const meta = [p.club, p.place].filter(Boolean).join(' · ') || '—';
-    const style = styles(p);
-    return `<article class="panel profile-card"><div class="profile-top">${avatar(p)}<div class="grow"><h2>${esc(p.name)}</h2><p class="muted small">${esc(meta)}</p></div><div class="profile-badges">${badge(playerStatus(p), playerStatus(p) === 'Live' ? 'live' : playerStatus(p))}${p.icon ? badge('★','icon') : ''}</div></div>${style ? `<p class="muted small">${esc(style)}</p>` : ''}${p.phone ? `<p class="small"><a href="tel:${esc(p.phone.replace(/[^0-9+]/g,''))}">${esc(p.phone)}</a></p>` : ''}${p.soldTo ? `<p class="small">${esc(teamFor(p.soldTo)?.name)} · ${money(p.soldFor)}</p>` : ''}<div class="actions">${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}</div></article>`;
-  }).join('') : empty('No players match this view.');
+    const status = playerStatus(p);
+    const phone = p.phone ? `<a href="tel:${esc(p.phone.replace(/[^0-9+]/g,''))}">${esc(p.phone)}</a>` : '—';
+    const sold = p.soldTo ? `${esc(teamFor(p.soldTo)?.name)} · ${money(p.soldFor)}` : '—';
+    const actions = `${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}`;
+    return `<tr><td class="muted">${i + 1}</td><td><div class="player-cell">${avatar(p)}<strong>${esc(p.name)}</strong>${p.icon ? badge('★','icon') : ''}</div></td><td>${esc(meta)}</td><td class="small">${esc(styles(p)) || '—'}</td><td class="small">${phone}</td><td>${badge(status, status === 'Live' ? 'live' : status)}</td><td class="small">${sold}</td><td><div class="actions">${actions}</div></td></tr>`;
+  }).join('')}</tbody></table></section>`;
 }
-
 function registrationPanel() {
   const reg = state.registration;
   if (!reg) return '';
@@ -509,7 +513,7 @@ function teams() {
     const squad = roster(team), best = topBuy(team);
     return `<tr><td><div class="team-title">${teamMark(team)}<strong>${esc(team.name)}</strong></div></td><td>${squad.length}/${s.rosterSize}</td><td>${squad.filter(p=>p.icon).length}/${s.iconLimit}</td><td>${money(spent(team))}</td><td>${money(s.budget-spent(team))}</td><td>${best ? `${esc(best.name)} · ${money(best.soldFor)}` : '—'}</td><td>${btn('Squad poster','squadPoster','tiny',team.id,!squad.length)}</td></tr>`;
   }).join('')}</tbody></table></section>` : '';
-  const actions = `<div class="actions">${sold.length ? btn('Download team list (CSV)','exportTeams','subtle') : ''}${host() ? btn('Copy player registration link','copyRegister','subtle') + btn('Add team','addTeam','primary') : ''}</div>`;
+  const actions = `<div class="actions">${sold.length ? btn('Download Excel','exportTeamsXlsx','subtle') + btn('Download PDF','exportTeamsPdf','subtle') + btn('Download CSV','exportTeams','subtle') : ''}${host() ? btn('Copy player registration link','copyRegister','subtle') + btn('Add team','addTeam','primary') : ''}</div>`;
   return heading('Teams',`${state.teams.length}/${s.teamCount} registered · ${money(s.budget)} per team · ${sold.length} players sold`, actions) + summary +
     `<div class="squads">${state.teams.map(team => {
       const squad = roster(team).sort((a,b) => b.soldFor - a.soldFor);
@@ -649,6 +653,74 @@ function exportTeams() {
   downloadCsv(rows,'team-wise-players.csv');
 }
 
+// ---- Team-wise exports (Excel and PDF) ----
+const teamExportData = () => state.teams.map(team => ({ team, squad: roster(team).sort((a,b) => b.soldFor - a.soldFor) }));
+const exportName = () => (String(state.settings.name || 'auction').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'auction');
+const plainMoney = (value) => `${state.settings.currency} ${Number(value).toLocaleString('en')}`;
+
+function exportTeamsXlsx() {
+  const s = state.settings;
+  const groups = teamExportData();
+  const sheets = [];
+  sheets.push({
+    name: 'Summary', widths: [28, 10, 10, 16, 16, 34], freeze: 4,
+    rows: [
+      [{ v: `${s.name} - team-wise summary`, s: 'title' }],
+      [`Currency: ${s.currency}`],
+      [],
+      ['Team', 'Players', 'Icons', 'Spent', 'Left', 'Top buy'].map(v => ({ v, s: 'head' })),
+      ...groups.map(({ team, squad }) => {
+        const best = squad[0];
+        const used = squad.reduce((sum, p) => sum + p.soldFor, 0);
+        return [team.name, squad.length, squad.filter(p => p.icon).length, { v: used, s: 'money' }, { v: s.budget - used, s: 'money' }, best ? `${best.name} - ${plainMoney(best.soldFor)}` : ''];
+      })
+    ]
+  });
+  const header = ['Team', '#', 'Player', 'Club', 'Place', 'Batting style', 'Bowling style', 'Icon player', 'Price'].map(v => ({ v, s: 'head' }));
+  sheets.push({
+    name: 'All players', widths: [24, 5, 28, 22, 20, 18, 18, 12, 14], freeze: 1,
+    rows: [header, ...groups.flatMap(({ team, squad }) => squad.map((p, i) => [team.name, i + 1, p.name, p.club, p.place, p.battingStyle, p.bowlingStyle, p.icon ? 'Yes' : '', { v: p.soldFor, s: 'money' }]))]
+  });
+  for (const { team, squad } of groups) {
+    const used = squad.reduce((sum, p) => sum + p.soldFor, 0);
+    sheets.push({
+      name: team.name, widths: [5, 28, 22, 20, 18, 18, 12, 14], freeze: 4,
+      rows: [
+        [{ v: team.name, s: 'title' }],
+        [`${squad.length}/${s.rosterSize} players - spent ${plainMoney(used)} - left ${plainMoney(s.budget - used)}`],
+        [],
+        ['#', 'Player', 'Club', 'Place', 'Batting style', 'Bowling style', 'Icon player', 'Price'].map(v => ({ v, s: 'head' })),
+        ...squad.map((p, i) => [i + 1, p.name, p.club, p.place, p.battingStyle, p.bowlingStyle, p.icon ? 'Yes' : '', { v: p.soldFor, s: 'money' }]),
+        ...(squad.length ? [[], [{ v: 'Total', s: 'bold' }, '', '', '', '', '', '', { v: used, s: 'money' }]] : [])
+      ]
+    });
+  }
+  saveBlob(buildXlsx(sheets), `${exportName()}-team-wise-players.xlsx`);
+  toast('Excel file downloaded.');
+}
+
+async function exportTeamsPdf() {
+  const s = state.settings;
+  toast('Preparing PDF…');
+  try {
+    const blob = await buildPdf({
+      title: s.name,
+      subtitle: `Team-wise player list · ${state.teams.length} teams · ${state.players.filter(p => p.status === 'Sold').length} players sold`,
+      teams: teamExportData().map(({ team, squad }) => {
+        const used = squad.reduce((sum, p) => sum + p.soldFor, 0);
+        return {
+          name: team.name, color: team.color,
+          summary: `${squad.length}/${s.rosterSize} players · spent ${plainMoney(used)} · left ${plainMoney(s.budget - used)}`,
+          rows: squad.map((p, i) => [i + 1, p.name + (p.icon ? ' ★' : ''), [p.club, p.place].filter(Boolean).join(' · '), styles(p), plainMoney(p.soldFor)])
+        };
+      })
+    });
+    saveBlob(blob, `${exportName()}-team-wise-players.pdf`);
+    toast('PDF downloaded.');
+  } catch (error) {
+    toast(error.message || 'Could not create the PDF.', true);
+  }
+}
 // ---- Posters (shareable images, e.g. for a WhatsApp group) ----
 async function openPoster(title, build, filename) {
   toast('Preparing poster…');
@@ -753,6 +825,8 @@ const handlers = {
   removeTeam:target=>confirmAction('deleteTeam',target,'Remove team',`Remove ${teamFor(target).name} and revoke its bidding link?`),
   export:exportCsv,
   exportTeams,
+  exportTeamsXlsx,
+  exportTeamsPdf,
   openStage:()=>{ stageClosedFor = null; render(); window.scrollTo(0,0); },
   exitStage:()=>{ stageClosedFor = state.activePlayer; render(); window.scrollTo(0,0); },
   skipCelebration:()=>{ celebrate = null; clearTimeout(celebrateTimer); render(); },

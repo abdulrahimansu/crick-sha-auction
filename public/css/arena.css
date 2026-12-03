@@ -85,3 +85,4 @@ dialog:has(.poster-wrap){width:min(560px,calc(100% - 24px));max-height:calc(100d
 .stage.drafting .stage-label{color:var(--gold)}
 .stage.drafting .stage-amount{color:var(--gold);text-shadow:0 0 60px #ffd48855}
 .stage-leader.draft{animation:none;border-style:dashed}
+.player-grid th,.player-grid td{padding:6px 8px;vertical-align:middle;white-space:nowrap}.player-grid .player-cell{display:flex;align-items:center;gap:8px}.player-grid .avatar{width:28px;height:28px;border-radius:7px;font-size:.7rem}.player-grid .actions{gap:4px;flex-wrap:nowrap}
