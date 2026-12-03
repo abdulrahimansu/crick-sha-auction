@@ -1,8 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "buildCommand": null,
-  "outputDirectory": "public",
   "rewrites": [
     { "source": "/register", "destination": "/register.html" },
     { "source": "/admin", "destination": "/admin.html" }
