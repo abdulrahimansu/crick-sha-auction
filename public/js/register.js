@@ -55,7 +55,7 @@ function showForm() {
       <datalist id="batting-styles"><option value="Right-hand bat"><option value="Left-hand bat"></datalist>
       <datalist id="bowling-styles">${BOWLING.map(style => `<option value="${style}">`).join('')}</datalist>
       <label class="control wide">Contact number<input name="phone" type="tel" maxlength="20" autocomplete="tel" required></label>
-      <label class="control wide">Photo (optional, JPG, PNG or WebP)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <label class="control wide">Photo (optional, up to 5 MB, JPG or PNG)<input name="photo" type="file" accept="image/*"></label>
       <label class="wide small"><input type="checkbox" name="consent" required> I agree that my name, photo and playing details may be shown to teams and viewers during the auction.</label>
       <div class="wide"><button class="btn primary">Register</button>${info.spotsLeft ? `<span class="small muted"> ${info.spotsLeft} place${info.spotsLeft === 1 ? '' : 's'} left</span>` : ''}</div>
     </form>`)}</div>`;
@@ -69,20 +69,38 @@ function showDone(name) {
   $('another').addEventListener('click', load);
 }
 
+// Photos up to 5 MB are accepted. They are shrunk in the browser to a JPEG that fits the stored size limit.
+// JPEG is used because every browser (including iPhone Safari) can encode it; WebP is not.
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_PHOTO_CHARS = 360000;
+
 async function imageValue(file) {
   if (!(file instanceof File) || !file.size) return '';
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 12_000_000)
-    throw new Error('Choose a JPG, PNG, or WebP image under 12 MB.');
-  const bitmap = await createImageBitmap(file);
+  if (file.size > MAX_PHOTO_BYTES) throw new Error('That photo is larger than 5 MB. Please choose a smaller photo.');
+  let bitmap;
   try {
-    const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const encoded = canvas.toDataURL('image/webp', .8);
-    if (encoded.length > 360000) throw new Error('The image could not fit within the upload limit. Try a smaller photo.');
-    return encoded;
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('This photo could not be read. Please choose a JPG or PNG photo. On iPhone: Settings > Camera > Formats > Most Compatible.');
+  }
+  try {
+    let longest = 800;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.85, 0.7, 0.55]) {
+        const encoded = canvas.toDataURL('image/jpeg', quality);
+        if (encoded.length <= MAX_PHOTO_CHARS) return encoded;
+      }
+      longest = Math.round(longest * 0.8);
+    }
+    throw new Error('This photo could not be made small enough. Please choose a different photo.');
   } finally { bitmap.close(); }
 }
 
