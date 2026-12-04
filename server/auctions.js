@@ -438,10 +438,12 @@ async function register(id, key, request) {
     need(request.consent === true, 'Please agree to the use of your details and photo in the auction.');
     const name = clean(request.name, 80, true);
     const phone = cleanPhone(room, request.phone, null, true);
+    const photo = image(request.photo);
+    need(photo.length > 0, 'Please add your photo. It is required to register.');
     const player = newPlayer({
       name, club: clean(request.club, 80, false), place: clean(request.place, 80, false),
       battingStyle: clean(request.battingStyle, 60, false), bowlingStyle: clean(request.bowlingStyle, 60, false),
-      phone, photo: image(request.photo)
+      phone, photo
     });
     room.players.push(player);
     room.registrations.push({ playerId: player.id, phone, at: nowIso() });

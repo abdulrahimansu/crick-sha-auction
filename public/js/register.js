@@ -55,7 +55,7 @@ function showForm() {
       <datalist id="batting-styles"><option value="Right-hand bat"><option value="Left-hand bat"></datalist>
       <datalist id="bowling-styles">${BOWLING.map(style => `<option value="${style}">`).join('')}</datalist>
       <label class="control wide">Contact number<input name="phone" type="tel" maxlength="20" autocomplete="tel" required></label>
-      <label class="control wide">Photo (optional, up to 5 MB, JPG or PNG)<input name="photo" type="file" accept="image/*"></label>
+      <label class="control wide">Photo (required, up to 5 MB, JPG or PNG)<input name="photo" type="file" accept="image/*" required></label>
       <label class="wide small"><input type="checkbox" name="consent" required> I agree that my name, photo and playing details may be shown to teams and viewers during the auction.</label>
       <div class="wide"><button class="btn primary">Register</button>${info.spotsLeft ? `<span class="small muted"> ${info.spotsLeft} place${info.spotsLeft === 1 ? '' : 's'} left</span>` : ''}</div>
     </form>`)}</div>`;
@@ -115,6 +115,7 @@ document.addEventListener('submit', async (event) => {
   try {
     const data = new FormData(form);
     const photo = await imageValue(data.get('photo'));
+    if (!photo) throw new Error('Please add your photo. It is required to register.');
     const result = await request(`/api/register/${encodeURIComponent(room)}`, {
       method: 'POST',
       body: {
