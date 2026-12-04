@@ -1,4 +1,4 @@
-﻿// Team-wise exports built in the browser with no libraries: a real .xlsx workbook and a PDF.
+// Team-wise exports built in the browser with no libraries: a real .xlsx workbook and a PDF.
 // The PDF pages are drawn on a canvas (so any language in names renders correctly) and embedded as JPEG images.
 
 const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif';
@@ -162,11 +162,24 @@ const PT_W = 595.28, PT_H = 841.89;
 function fit(ctx, text, width) {
   let value = String(text ?? '');
   if (ctx.measureText(value).width <= width) return value;
-  while (value.length > 1 && ctx.measureText(`${value}â€¦`).width > width) value = value.slice(0, -1);
-  return `${value}â€¦`;
+  while (value.length > 1 && ctx.measureText(`${value}…`).width > width) value = value.slice(0, -1);
+  return `${value}…`;
 }
 
 const safeColor = (value) => (/^#[0-9a-f]{6}$/i.test(String(value ?? '')) ? value : '#5b2fc9');
+
+function addFooters(pages) {
+  pages.forEach((page, index) => {
+    const c = page.getContext('2d');
+    c.fillStyle = '#9a94ad';
+    c.font = `500 19px ${FONT}`;
+    c.textBaseline = 'middle';
+    c.textAlign = 'left';
+    c.fillText('Crick Sha Auction', MARGIN, PAGE_H - MARGIN + 10);
+    c.textAlign = 'right';
+    c.fillText(`Page ${index + 1} of ${pages.length}`, PAGE_W - MARGIN, PAGE_H - MARGIN + 10);
+  });
+}
 
 // data: { title, subtitle, currency, teams: [{ name, color, summary, rows: [[#, player, club/place, style, price]] }] }
 function drawPages(data) {
@@ -268,16 +281,7 @@ function drawPages(data) {
     y += 34;
   }
 
-  pages.forEach((page, index) => {
-    const c = page.getContext('2d');
-    c.fillStyle = '#9a94ad';
-    c.font = `500 19px ${FONT}`;
-    c.textBaseline = 'middle';
-    c.textAlign = 'left';
-    c.fillText('Crick Sha Auction', MARGIN, PAGE_H - MARGIN + 10);
-    c.textAlign = 'right';
-    c.fillText(`Page ${index + 1} of ${pages.length}`, PAGE_W - MARGIN, PAGE_H - MARGIN + 10);
-  });
+  addFooters(pages);
   return pages;
 }
 
@@ -287,7 +291,10 @@ const jpegBytes = (canvas) => new Promise((resolve, reject) => canvas.toBlob(
 ));
 
 export async function buildPdf(data) {
-  const pages = drawPages(data);
+  return pdfFromPages(drawPages(data));
+}
+
+async function pdfFromPages(pages) {
   const images = [];
   for (const page of pages) images.push(await jpegBytes(page));
 
@@ -319,4 +326,121 @@ export async function buildPdf(data) {
   for (let n = 1; n < count; n++) push(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`);
   push(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`);
   return new Blob([concat(parts)], { type: 'application/pdf' });
+}
+
+// ---------------------------------------------------------------- Player list PDF (photo, name, place)
+function loadImage(src) {
+  return new Promise((resolve) => {
+    if (!src) { resolve(null); return; }
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = src;
+  });
+}
+
+function roundedPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// data: { title, subtitle, players: [{ name, place, photo, icon }] }
+async function drawListPages(data) {
+  const photos = await Promise.all(data.players.map((player) => loadImage(player.photo)));
+  const pages = [];
+  const ROW = 96, PHOTO = 76;
+  const cols = { n: MARGIN + 14, photo: MARGIN + 84, name: MARGIN + 190, place: MARGIN + 700 };
+  let canvas, ctx, y;
+
+  const newPage = (first) => {
+    canvas = document.createElement('canvas');
+    canvas.width = PAGE_W;
+    canvas.height = PAGE_H;
+    ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+    ctx.textBaseline = 'middle';
+    pages.push(canvas);
+    y = MARGIN;
+    if (first) {
+      ctx.fillStyle = '#24124f';
+      ctx.font = `800 46px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(fit(ctx, data.title, PAGE_W - MARGIN * 2), MARGIN, y + 24);
+      ctx.fillStyle = '#6b6580';
+      ctx.font = `500 25px ${FONT}`;
+      ctx.fillText(fit(ctx, data.subtitle, PAGE_W - MARGIN * 2), MARGIN, y + 72);
+      y += 112;
+    }
+  };
+  const head = () => {
+    ctx.fillStyle = '#5b2fc9';
+    ctx.fillRect(MARGIN, y, PAGE_W - MARGIN * 2, 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 20px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('#', cols.n, y + 22);
+    ctx.fillText('PHOTO', cols.photo, y + 22);
+    ctx.fillText('PLAYER', cols.name, y + 22);
+    ctx.fillText('PLACE', cols.place, y + 22);
+    y += 44;
+  };
+
+  newPage(true);
+  head();
+  if (!data.players.length) {
+    ctx.fillStyle = '#8a849c';
+    ctx.font = `italic 500 24px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('No players registered yet.', cols.name, y + 40);
+  }
+  data.players.forEach((player, index) => {
+    if (y + ROW > PAGE_H - MARGIN - 40) { newPage(false); head(); }
+    if (index % 2) { ctx.fillStyle = '#faf9fd'; ctx.fillRect(MARGIN, y, PAGE_W - MARGIN * 2, ROW); }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#9a94ad';
+    ctx.font = `500 22px ${FONT}`;
+    ctx.fillText(String(index + 1), cols.n, y + ROW / 2);
+    // photo, cropped to a square
+    const px = cols.photo, py = y + (ROW - PHOTO) / 2;
+    ctx.save();
+    roundedPath(ctx, px, py, PHOTO, PHOTO, 12);
+    ctx.clip();
+    const image = photos[index];
+    if (image) {
+      const scale = Math.max(PHOTO / image.naturalWidth, PHOTO / image.naturalHeight);
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+      ctx.drawImage(image, px + (PHOTO - w) / 2, py + (PHOTO - h) / 2, w, h);
+    } else {
+      ctx.fillStyle = '#e4defa';
+      ctx.fillRect(px, py, PHOTO, PHOTO);
+      ctx.fillStyle = '#5b2fc9';
+      ctx.font = `800 32px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText((String(player.name).trim()[0] || '?').toUpperCase(), px + PHOTO / 2, py + PHOTO / 2);
+      ctx.textAlign = 'left';
+    }
+    ctx.restore();
+    ctx.fillStyle = '#1d1538';
+    ctx.font = `700 28px ${FONT}`;
+    const label = (player.icon ? '\u2605 ' : '') + player.name;
+    ctx.fillText(fit(ctx, label, cols.place - cols.name - 20), cols.name, y + ROW / 2);
+    ctx.fillStyle = '#4a4560';
+    ctx.font = `500 25px ${FONT}`;
+    ctx.fillText(fit(ctx, player.place || '-', PAGE_W - MARGIN - cols.place - 14), cols.place, y + ROW / 2);
+    ctx.strokeStyle = '#ebe8f3';
+    ctx.beginPath(); ctx.moveTo(MARGIN, y + ROW); ctx.lineTo(PAGE_W - MARGIN, y + ROW); ctx.stroke();
+    y += ROW;
+  });
+  addFooters(pages);
+  return pages;
+}
+
+export async function buildListPdf(data) {
+  return pdfFromPages(await drawListPages(data));
 }

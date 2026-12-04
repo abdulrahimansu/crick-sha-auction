@@ -245,10 +245,16 @@ export function topBuyResult(state) {
   return { playerId: top.id, teamId: top.soldTo, amount: top.soldFor };
 }
 
+/** Squad order: icon player(s) first, then the captain, then everyone else by price. */
+export function orderSquad(players, team) {
+  const rank = (player) => player.icon ? (player.assigned ? 0 : 1) : team?.captain === player.id ? 2 : 3;
+  return [...players].sort((a, b) => rank(a) - rank(b) || b.soldFor - a.soldFor);
+}
+
 /** Squad poster for one team: its players, what each cost, and the budget left. */
 export async function squadPoster(state, team) {
   const s = state.settings;
-  const squad = state.players.filter(player => player.soldTo === team.id);
+  const squad = orderSquad(state.players.filter(player => player.soldTo === team.id), team);
   const spent = squad.reduce((sum, player) => sum + player.soldFor, 0);
   const rowHeight = 116;
   const listTop = 640;
@@ -316,16 +322,17 @@ export async function squadPoster(state, team) {
     ctx.restore();
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
-    const label = (player.icon ? '★ ' : '') + player.name;
+    const label = (player.icon ? '★ ' : '') + player.name + (team.captain === player.id ? '  (C)' : '');
     fit(ctx, label, 540, 38, 800, 22);
     ctx.fillText(label, 176, y + 46);
     ctx.fillStyle = 'rgba(255,255,255,.6)';
-    const detail = [player.club, player.place, player.battingStyle, player.bowlingStyle].filter(Boolean).join('  ·  ');
+    const role = player.icon ? 'ICON' : team.captain === player.id ? 'CAPTAIN' : '';
+    const detail = [role, player.club, player.place, player.battingStyle, player.bowlingStyle].filter(Boolean).join('  ·  ');
     fit(ctx, detail, 540, 26, 600, 16);
     ctx.fillText(detail, 176, y + 82);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#50e3aa';
-    const price = moneyText(state, player.soldFor);
+    const price = player.assigned ? 'ICON' : moneyText(state, player.soldFor);
     fit(ctx, price, 250, 40, 850, 20);
     ctx.fillText(price, 996, y + 64);
   });

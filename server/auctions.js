@@ -28,10 +28,10 @@ const SETTING_TEXT = ['name', 'sport', 'presenter', 'date', 'place', 'logo', 'cu
 
 const newPlayer = (fields = {}) => ({
   id: guid(), name: '', club: '', place: '', battingStyle: '', bowlingStyle: '', phone: '', photo: '',
-  icon: false, basePrice: null, status: 'Available', soldTo: null, soldFor: 0, ...fields
+  icon: false, basePrice: null, status: 'Available', soldTo: null, soldFor: 0, assigned: false, wasIcon: false, ...fields
 });
 
-const newTeam = (fields = {}) => ({ id: guid(), name: '', color: '#8b5cf6', token: guid(), ...fields });
+const newTeam = (fields = {}) => ({ id: guid(), name: '', color: '#8b5cf6', token: guid(), captain: null, ...fields });
 
 // ---- Storage -----------------------------------------------------------------------------------
 
@@ -129,7 +129,8 @@ async function change(id, token, command) {
   const host = !!token && token === room.hostToken;
   const ownTeam = token ? room.teams.find((team) => team.token === token) : undefined;
   if (!host && (!ownTeam || command.action !== 'bid')) throw forbidden();
-  need(!isLocked(room), room.completed
+  // Once the host has finished the auction the captain can still be chosen, so the final squads can be completed.
+  need(!isLocked(room) || (host && room.completed && command.action === 'setCaptain'), room.completed
     ? 'This auction has finished and is read-only. Please contact admin to run a new auction.'
     : 'This auction\'s time window has ended and it is read-only. Please contact admin to run a new auction.');
   need(Number(command.revision) === room.revision, 'The auction changed. Check the updated state and try again.');
@@ -225,6 +226,7 @@ function applyHostCommand(room, command) {
       room.registrations = room.registrations.filter((item) => item.playerId !== command.playerId);
       room.results = room.results.filter((result) => result.playerId !== command.playerId);
       room.bids = room.bids.filter((bid) => bid.playerId !== command.playerId);
+      forgetCaptain(room, command.playerId);
       break;
     case 'resetPlayer': {
       // Host correction tool: make a sold, held or unsold player "unbid" again, as if never auctioned.
@@ -234,8 +236,47 @@ function applyHostCommand(room, command) {
       resetting.status = 'Available';
       resetting.soldTo = null;
       resetting.soldFor = 0;
+      // An icon that was placed in a team goes back to how it was before it was placed.
+      if (resetting.assigned) { resetting.icon = !!resetting.wasIcon; resetting.assigned = false; resetting.wasIcon = false; }
+      forgetCaptain(room, resetting.id);
       room.results = room.results.filter((result) => result.playerId !== resetting.id);
       room.bids = room.bids.filter((bid) => bid.playerId !== resetting.id);
+      break;
+    }
+    case 'setIcon': {
+      // Places an icon player straight into a team before (or during) bidding. It costs the team nothing.
+      const team = room.teams.find((item) => item.id === command.teamId);
+      need(!!team, 'Select a team.');
+      const player = room.players.find((item) => item.id === command.playerId);
+      need(!!player, 'Choose a player.');
+      need(player.status !== 'Sold', 'This player is already in a team.');
+      need(room.activePlayer !== player.id, 'Close the live lot before choosing this player as an icon.');
+      const squad = room.players.filter((item) => item.soldTo === team.id);
+      need(settings.iconLimit > 0, 'Set "Max icon players per team" in Settings first.');
+      need(squad.filter((item) => item.icon).length < settings.iconLimit,
+        'This team already has its icon player. Remove it first to choose another.');
+      need(squad.length < settings.rosterSize, 'This team\'s roster is full.');
+      if (!player.icon)
+        need(room.players.filter((item) => item.icon).length < settings.iconCount,
+          'The configured icon player limit has been reached. Raise "Icon players in pool" in Settings first.');
+      player.wasIcon = !!player.icon;
+      player.icon = true;
+      player.assigned = true;
+      player.status = 'Sold';
+      player.soldTo = team.id;
+      player.soldFor = 0;
+      room.results = room.results.filter((result) => result.playerId !== player.id);
+      room.bids = room.bids.filter((bid) => bid.playerId !== player.id);
+      break;
+    }
+    case 'setCaptain': {
+      const team = room.teams.find((item) => item.id === command.teamId);
+      need(!!team, 'Select a team.');
+      if (!command.playerId) { team.captain = null; break; }
+      const player = room.players.find((item) => item.id === command.playerId && item.soldTo === team.id);
+      need(!!player, 'The captain must be a player in this team.');
+      need(!player.icon, 'The icon player is always listed first. Choose another player as captain.');
+      team.captain = player.id;
       break;
     }
     case 'registration':
@@ -294,6 +335,10 @@ function placeBid(room, teamId, playerId, amount) {
   need(!player.icon || roster.filter((item) => item.icon).length < settings.iconLimit, 'This team has reached its icon limit.');
   need(amount <= settings.budget - roster.reduce((sum, item) => sum + item.soldFor, 0), 'This bid exceeds the remaining team budget.');
   room.bids.push({ playerId: player.id, teamId: team.id, amount, at: nowIso() });
+}
+
+function forgetCaptain(room, playerId) {
+  for (const team of room.teams) if (team.captain === playerId) team.captain = null;
 }
 
 function currentBid(room, playerId) {
@@ -391,7 +436,7 @@ function view(room, token) {
     } : null,
     role: host ? 'host' : teamId ? 'team' : 'spectator',
     teamId,
-    teams: room.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, token: host ? team.token : null })),
+    teams: room.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, captain: team.captain ?? null, token: host ? team.token : null })),
     currentBid: room.activePlayer ? currentBid(room, room.activePlayer) : null,
     bids: room.activePlayer
       ? room.bids.filter((bid) => bid.playerId === room.activePlayer && (!lastResult || ms(bid.at) > ms(lastResult.at))).slice(-12).reverse()

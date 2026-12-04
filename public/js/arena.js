@@ -1,5 +1,5 @@
-import { soldPoster, squadPoster, topBuyResult, canvasBlob } from '/js/poster.js';
-import { buildXlsx, buildPdf, saveBlob } from '/js/export.js';
+import { soldPoster, squadPoster, topBuyResult, canvasBlob, orderSquad } from '/js/poster.js';
+import { buildXlsx, buildPdf, buildListPdf, saveBlob } from '/js/export.js';
 
 const $ = (id) => document.getElementById(id);
 const content = $('content');
@@ -70,6 +70,23 @@ const celebrating = () => !!celebrate && Date.now() < celebrate.until;
 const teamFor = (teamId) => state.teams.find(team => team.id === teamId);
 const playerFor = (playerId) => state.players.find(player => player.id === playerId);
 const roster = (team) => state.players.filter(player => player.soldTo === team.id);
+// Squads read Icon first, then Captain, then the other players.
+const squadOf = (team) => orderSquad(roster(team), team);
+const roleOf = (p, team) => p.icon ? 'Icon' : team?.captain === p.id ? 'Captain' : 'Player';
+// The captain can still be chosen after the host has finished the auction.
+const canCaptain = () => state?.role === 'host' && (!state.locked || state.completed);
+const iconCandidates = () => state.players.filter(p => p.status !== 'Sold' && p.id !== state.activePlayer);
+function canSetIcon(team) {
+  const squad = roster(team), s = state.settings;
+  return s.iconLimit > 0 && squad.filter(p => p.icon).length < s.iconLimit && squad.length < s.rosterSize && iconCandidates().length > 0;
+}
+const rolePill = (p, team) => p.icon ? ' ' + badge('★ ICON','icon') : team.captain === p.id ? ' ' + badge('CAPTAIN','Held') : '';
+function squadActions(p, team) {
+  const parts = [];
+  if (canCaptain() && !p.icon) parts.push(team.captain === p.id ? btn('Remove captain','clearCaptain','tiny',p.id) : btn('Make captain','makeCaptain','tiny',p.id));
+  if (host() && p.assigned) parts.push(btn('Remove icon','resetPlayer','tiny rose',p.id));
+  return parts.length ? `<div class="row-actions">${parts.join('')}</div>` : '';
+}
 const spent = (team) => roster(team).reduce((sum, player) => sum + player.soldFor, 0);
 const base = (p) => p.basePrice ?? (p.icon ? state.settings.iconBasePrice : state.settings.basePrice);
 const playerStatus = (p) => p.id === state.activePlayer ? 'Live' : p.status;
@@ -483,7 +500,7 @@ function playerCards() {
     const meta = [p.club, p.place].filter(Boolean).join(' · ') || '—';
     const status = playerStatus(p);
     const phone = p.phone ? `<a href="tel:${esc(p.phone.replace(/[^0-9+]/g,''))}">${esc(p.phone)}</a>` : '—';
-    const sold = p.soldTo ? `${esc(teamFor(p.soldTo)?.name)} · ${money(p.soldFor)}` : '—';
+    const sold = p.soldTo ? `${esc(teamFor(p.soldTo)?.name)} · ${p.assigned ? 'Icon' : money(p.soldFor)}` : '—';
     const actions = `${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}`;
     return `<tr><td class="muted">${i + 1}</td><td><div class="player-cell">${avatar(p)}<strong title="${esc(p.name)}">${esc(p.name)}</strong>${p.icon ? badge('★','icon') : ''}</div></td><td title="${esc(meta)}">${esc(meta)}</td><td class="small" title="${esc(styles(p))}">${esc(styles(p)) || '—'}</td><td class="small">${phone}</td><td>${badge(status, status === 'Live' ? 'live' : status)}</td><td class="small" title="${sold.replace(/<[^>]*>/g,'')}">${sold}</td><td><div class="actions">${actions}</div></td></tr>`;
   }).join('')}</tbody></table></section>`;
@@ -500,11 +517,11 @@ function registrationPanel() {
 
 function players() {
   const icons = state.players.filter(p => p.icon).length;
-  return registrationPanel() + heading('Player Pool', `${state.players.length}/${state.settings.playerCount} players · ${icons}/${state.settings.iconCount} icon players`,`<div class="actions">${btn('Shuffle','shuffle','subtle', '', state.players.length < 2)}${btn('Add player','addPlayer','primary')}</div>`) +
+  return registrationPanel() + heading('Player Pool', `${state.players.length}/${state.settings.playerCount} players · ${icons}/${state.settings.iconCount} icon players`,`<div class="actions">${btn('Player list (PDF)','exportPlayersPdf','subtle','',!state.players.length)}${btn('Shuffle','shuffle','subtle', '', state.players.length < 2)}${btn('Add player','addPlayer','primary')}</div>`) +
     `<div class="filters"><input id="player-filter" class="search" type="search" aria-label="Search players" placeholder="Search by name, club or style" value="${esc(filter)}"><label class="control"><select id="pool-status" class="filter-select" aria-label="Player status"><option value="">All statuses</option>${['Available','Live','Held','Unsold','Sold'].map(s=>`<option ${s===poolStatus?'selected':''}>${s}</option>`).join('')}</select></label></div><div id="player-cards">${playerCards()}</div>`;
 }
 
-const topBuy = (team) => roster(team).reduce((best, p) => !best || p.soldFor > best.soldFor ? p : best, null);
+const topBuy = (team) => roster(team).reduce((best, p) => p.soldFor > 0 && (!best || p.soldFor > best.soldFor) ? p : best, null);
 
 function teams() {
   const s = state.settings;
@@ -516,13 +533,13 @@ function teams() {
   const actions = `<div class="actions">${sold.length ? btn('Download Excel','exportTeamsXlsx','subtle') + btn('Download PDF','exportTeamsPdf','subtle') + btn('Download CSV','exportTeams','subtle') : ''}${host() ? btn('Copy player registration link','copyRegister','subtle') + btn('Add team','addTeam','primary') : ''}</div>`;
   return heading('Teams',`${state.teams.length}/${s.teamCount} registered · ${money(s.budget)} per team · ${sold.length} players sold`, actions) + summary +
     `<div class="squads">${state.teams.map(team => {
-      const squad = roster(team).sort((a,b) => b.soldFor - a.soldFor);
+      const squad = squadOf(team);
       const used = spent(team);
       return `<article class="panel squad-card" style="--team:${esc(team.color)}">
         <div class="squad-head">${teamMark(team)}<div class="grow"><h2>${esc(team.name)}</h2><p class="muted small">${squad.length}/${s.rosterSize} players · ${squad.filter(p=>p.icon).length}/${s.iconLimit} icons</p></div><div class="squad-left"><strong>${money(s.budget-used)}</strong><small>left</small></div></div>
         <div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/s.budget*100)}"><span style="width:${Math.min(100,used/s.budget*100)}%"></span></div>
-        <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${p.icon ? ' ★' : ''}</strong><small>${esc(styles(p))}</small></div><span class="price">${money(p.soldFor)}</span></div>`).join('') : empty('No players acquired yet.')}</div>
-        <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${host()?`${btn('Edit','editTeam','tiny',team.id)}${btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!!squad.length)}`:''}</div></article>`;
+        <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${rolePill(p, team)}</strong><small>${esc(styles(p))}</small></div><span class="price">${p.assigned ? 'Icon' : money(p.soldFor)}</span>${squadActions(p, team)}</div>`).join('') : empty('No players acquired yet.')}</div>
+        <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${host()?`${btn('Set icon','setIcon','tiny primary',team.id,!canSetIcon(team))}${btn('Edit','editTeam','tiny',team.id)}${btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!!squad.length)}`:''}</div></article>`;
     }).join('') || empty('No teams registered.')}</div>`;
 }
 
@@ -593,6 +610,14 @@ function playerForm(player) {
     <datalist id="bowling-styles">${BOWLING.map(style => `<option value="${style}">`).join('')}</datalist>
     <label class="wide"><input type="checkbox" name="icon" ${p.icon?'checked':''}> Icon player</label>${imageField('Player photo','photo',p.photo)}`);
 }
+function iconForm(team) {
+  if (!team) return;
+  const list = iconCandidates().sort((a, b) => (b.icon ? 1 : 0) - (a.icon ? 1 : 0) || a.name.localeCompare(b.name));
+  if (!list.length) { toast('No unsold players are available to set as an icon.', true); return; }
+  const option = (p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.icon ? ' ★' : ''}${p.club || p.place ? ' - ' + esc([p.club, p.place].filter(Boolean).join(', ')) : ''}</option>`;
+  openForm(`Set icon player for ${team.name}`, 'icon',
+    `<input type="hidden" name="teamId" value="${esc(team.id)}"><label class="control wide">Player<select name="playerId" required><option value="">Choose a player</option>${list.map(option).join('')}</select></label><p class="wide small muted">The icon joins this team at no cost (the team budget is not used) and is listed first in the squad. Players already marked as icons are shown first.</p>`, 'Set icon');
+}
 function teamForm(team) {
   openForm(team ? 'Edit team' : 'Add team','team',
     `<input type="hidden" name="id" value="${esc(team?.id)}">${field('Team name','name',team?.name,'text',{required:true})}${field('Team color','color',team?.color ?? '#8b5cf6','color')}`);
@@ -646,51 +671,54 @@ function exportCsv() {
   ])],'auction-results.csv');
 }
 function exportTeams() {
-  const rows = [['Team','Player','Club','Place','Batting style','Bowling style','Icon player','Price','Currency']];
+  const rows = [['Team','Role','Player','Club','Place','Batting style','Bowling style','Price','Currency']];
   for (const team of state.teams)
-    for (const p of roster(team).sort((a,b)=>b.soldFor-a.soldFor))
-      rows.push([team.name,p.name,p.club,p.place,p.battingStyle,p.bowlingStyle,p.icon ? 'Yes' : '',p.soldFor,state.settings.currency]);
+    for (const p of squadOf(team))
+      rows.push([team.name,roleOf(p,team),p.name,p.club,p.place,p.battingStyle,p.bowlingStyle,p.soldFor,state.settings.currency]);
   downloadCsv(rows,'team-wise-players.csv');
 }
 
 // ---- Team-wise exports (Excel and PDF) ----
-const teamExportData = () => state.teams.map(team => ({ team, squad: roster(team).sort((a,b) => b.soldFor - a.soldFor) }));
+// Squads are listed Icon first, then Captain, then the other players.
+const teamExportData = () => state.teams.map(team => ({ team, squad: squadOf(team) }));
 const exportName = () => (String(state.settings.name || 'auction').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'auction');
 const plainMoney = (value) => `${state.settings.currency} ${Number(value).toLocaleString('en')}`;
+const topBuyOf = (squad) => squad.reduce((best, p) => p.soldFor > 0 && (!best || p.soldFor > best.soldFor) ? p : best, null);
 
 function exportTeamsXlsx() {
   const s = state.settings;
   const groups = teamExportData();
   const sheets = [];
   sheets.push({
-    name: 'Summary', widths: [28, 10, 10, 16, 16, 34], freeze: 4,
+    name: 'Summary', widths: [28, 10, 10, 16, 16, 34, 24], freeze: 4,
     rows: [
       [{ v: `${s.name} - team-wise summary`, s: 'title' }],
       [`Currency: ${s.currency}`],
       [],
-      ['Team', 'Players', 'Icons', 'Spent', 'Left', 'Top buy'].map(v => ({ v, s: 'head' })),
+      ['Team', 'Players', 'Icons', 'Spent', 'Left', 'Top buy', 'Captain'].map(v => ({ v, s: 'head' })),
       ...groups.map(({ team, squad }) => {
-        const best = squad[0];
+        const best = topBuyOf(squad);
+        const captain = squad.find(p => p.id === team.captain);
         const used = squad.reduce((sum, p) => sum + p.soldFor, 0);
-        return [team.name, squad.length, squad.filter(p => p.icon).length, { v: used, s: 'money' }, { v: s.budget - used, s: 'money' }, best ? `${best.name} - ${plainMoney(best.soldFor)}` : ''];
+        return [team.name, squad.length, squad.filter(p => p.icon).length, { v: used, s: 'money' }, { v: s.budget - used, s: 'money' }, best ? `${best.name} - ${plainMoney(best.soldFor)}` : '', captain ? captain.name : ''];
       })
     ]
   });
-  const header = ['Team', '#', 'Player', 'Club', 'Place', 'Batting style', 'Bowling style', 'Icon player', 'Price'].map(v => ({ v, s: 'head' }));
+  const header = ['Team', '#', 'Role', 'Player', 'Club', 'Place', 'Batting style', 'Bowling style', 'Price'].map(v => ({ v, s: 'head' }));
   sheets.push({
-    name: 'All players', widths: [24, 5, 28, 22, 20, 18, 18, 12, 14], freeze: 1,
-    rows: [header, ...groups.flatMap(({ team, squad }) => squad.map((p, i) => [team.name, i + 1, p.name, p.club, p.place, p.battingStyle, p.bowlingStyle, p.icon ? 'Yes' : '', { v: p.soldFor, s: 'money' }]))]
+    name: 'All players', widths: [24, 5, 10, 28, 22, 20, 18, 18, 14], freeze: 1,
+    rows: [header, ...groups.flatMap(({ team, squad }) => squad.map((p, i) => [team.name, i + 1, roleOf(p, team), p.name, p.club, p.place, p.battingStyle, p.bowlingStyle, { v: p.soldFor, s: 'money' }]))]
   });
   for (const { team, squad } of groups) {
     const used = squad.reduce((sum, p) => sum + p.soldFor, 0);
     sheets.push({
-      name: team.name, widths: [5, 28, 22, 20, 18, 18, 12, 14], freeze: 4,
+      name: team.name, widths: [5, 10, 28, 22, 20, 18, 18, 14], freeze: 4,
       rows: [
         [{ v: team.name, s: 'title' }],
         [`${squad.length}/${s.rosterSize} players - spent ${plainMoney(used)} - left ${plainMoney(s.budget - used)}`],
         [],
-        ['#', 'Player', 'Club', 'Place', 'Batting style', 'Bowling style', 'Icon player', 'Price'].map(v => ({ v, s: 'head' })),
-        ...squad.map((p, i) => [i + 1, p.name, p.club, p.place, p.battingStyle, p.bowlingStyle, p.icon ? 'Yes' : '', { v: p.soldFor, s: 'money' }]),
+        ['#', 'Role', 'Player', 'Club', 'Place', 'Batting style', 'Bowling style', 'Price'].map(v => ({ v, s: 'head' })),
+        ...squad.map((p, i) => [i + 1, roleOf(p, team), p.name, p.club, p.place, p.battingStyle, p.bowlingStyle, { v: p.soldFor, s: 'money' }]),
         ...(squad.length ? [[], [{ v: 'Total', s: 'bold' }, '', '', '', '', '', '', { v: used, s: 'money' }]] : [])
       ]
     });
@@ -705,13 +733,16 @@ async function exportTeamsPdf() {
   try {
     const blob = await buildPdf({
       title: s.name,
-      subtitle: `Team-wise player list · ${state.teams.length} teams · ${state.players.filter(p => p.status === 'Sold').length} players sold`,
+      subtitle: `Team-wise player list · ${state.teams.length} teams · ${state.players.filter(p => p.status === 'Sold').length} players placed or sold`,
       teams: teamExportData().map(({ team, squad }) => {
         const used = squad.reduce((sum, p) => sum + p.soldFor, 0);
         return {
           name: team.name, color: team.color,
           summary: `${squad.length}/${s.rosterSize} players · spent ${plainMoney(used)} · left ${plainMoney(s.budget - used)}`,
-          rows: squad.map((p, i) => [i + 1, p.name + (p.icon ? ' ★' : ''), [p.club, p.place].filter(Boolean).join(' · '), styles(p), plainMoney(p.soldFor)])
+          rows: squad.map((p, i) => {
+            const role = roleOf(p, team);
+            return [i + 1, p.name + (role === 'Player' ? '' : `  (${role.toUpperCase()})`), [p.club, p.place].filter(Boolean).join(' · '), styles(p), p.assigned ? 'ICON' : plainMoney(p.soldFor)];
+          })
         };
       })
     });
@@ -721,6 +752,25 @@ async function exportTeamsPdf() {
     toast(error.message || 'Could not create the PDF.', true);
   }
 }
+
+// The registered player list (photo, name, place) to send to the franchises.
+async function exportPlayersPdf() {
+  const s = state.settings;
+  if (!state.players.length) return;
+  toast('Preparing player list…');
+  try {
+    const blob = await buildListPdf({
+      title: s.name,
+      subtitle: `Player list · ${state.players.length} players`,
+      players: state.players.map(p => ({ name: p.name, place: p.place, photo: p.photo, icon: !!p.icon }))
+    });
+    saveBlob(blob, `${exportName()}-player-list.pdf`);
+    toast('Player list PDF downloaded.');
+  } catch (error) {
+    toast(error.message || 'Could not create the PDF.', true);
+  }
+}
+
 // ---- Posters (shareable images, e.g. for a WhatsApp group) ----
 async function openPoster(title, build, filename) {
   toast('Preparing poster…');
@@ -801,6 +851,9 @@ const handlers = {
   addPlayer:()=>playerForm(),
   editPlayer: target=>playerForm(playerFor(target)),
   addTeam:()=>teamForm(),
+  setIcon: target=>iconForm(teamFor(target)),
+  makeCaptain: target=>{ const p = playerFor(target); if (p) command('setCaptain',{teamId:p.soldTo,playerId:p.id},'Captain set.'); },
+  clearCaptain: target=>{ const p = playerFor(target); if (p) command('setCaptain',{teamId:p.soldTo,playerId:''},'Captain removed.'); },
   editTeam: target=>teamForm(teamFor(target)),
   copyTeam: target=>copy(link('team',teamFor(target))),
   copyDisplay:()=>copy(link('display')),
@@ -827,6 +880,7 @@ const handlers = {
   exportTeams,
   exportTeamsXlsx,
   exportTeamsPdf,
+  exportPlayersPdf,
   openStage:()=>{ stageClosedFor = null; render(); window.scrollTo(0,0); },
   exitStage:()=>{ stageClosedFor = state.activePlayer; render(); window.scrollTo(0,0); },
   skipCelebration:()=>{ celebrate = null; clearTimeout(celebrateTimer); render(); },
@@ -927,6 +981,8 @@ document.addEventListener('submit',async event=>{
         await command('player',{player:values},'Player profile saved.');
       } else if (type==='team') {
         await command('team',{team:values},'Team saved.');
+      } else if (type==='icon') {
+        await command('setIcon',{teamId:values.teamId,playerId:values.playerId},'Icon player set.');
       } else if (type==='confirm') {
         const revision = Number(values.revision);
         if (revision !== state.revision) {
