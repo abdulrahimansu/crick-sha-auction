@@ -1,0 +1,476 @@
+'use strict';
+
+// Cricket score board. A match is played between two teams of an auction, using the players each team bought.
+// Every match is its own document in the "matches" collection, so scoring a ball never touches the auction document.
+//
+// Who can do what:
+//   anyone with the match link       watch the live score
+//   anyone with the match scorer key score the match (the host shares this link with the scorer)
+//   the auction host                 everything above, plus creating and deleting matches
+
+const crypto = require('crypto');
+const { collection } = require('./db');
+const { need, notFound, forbidden, conflict } = require('./errors');
+
+const guid = () => crypto.randomUUID().replace(/-/g, '');
+const isGuid = (id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
+const nowIso = () => new Date().toISOString();
+const text = (value) => (value === null || value === undefined ? '' : String(value));
+
+const matches = () => collection('matches');
+const auctions = () => collection('auctions');
+
+const WICKET_KINDS = ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket'];
+const BALL_TYPES = ['run', 'wide', 'noball', 'bye', 'legbye'];
+const MAX_MATCHES = 100;
+
+const digest = (value) => crypto.createHash('sha256').update(text(value)).digest();
+const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(digest(a), digest(b));
+
+// ---- Access ------------------------------------------------------------------------------------
+
+async function hostTokenOf(roomId) {
+  if (!isGuid(roomId)) throw notFound('This auction link does not exist.');
+  const doc = await (await auctions()).findOne({ _id: roomId }, { projection: { hostToken: 1 } });
+  if (!doc) throw notFound('This auction link does not exist.');
+  return doc.hostToken;
+}
+
+const isHost = async (roomId, tokens) => {
+  if (!tokens.length) return false;
+  const host = await hostTokenOf(roomId);
+  return tokens.some((token) => sameSecret(token, host));
+};
+const holdsScorerKey = (match, tokens) => tokens.some((token) => sameSecret(token, match.token));
+const canScore = async (match, tokens) => holdsScorerKey(match, tokens) || (await isHost(match.roomId, tokens));
+
+async function loadMatch(roomId, matchId) {
+  if (!isGuid(roomId) || !isGuid(matchId)) throw notFound('This match does not exist.');
+  const doc = await (await matches()).findOne({ _id: matchId, roomId });
+  if (!doc) throw notFound('This match does not exist.');
+  return doc;
+}
+
+// ---- Small helpers -----------------------------------------------------------------------------
+
+const oversLabel = (balls) => `${Math.floor(balls / 6)}.${balls % 6}`;
+const rate = (runs, balls) => (balls > 0 ? Math.round((runs * 600) / balls) / 100 : 0);
+const strikeRate = (runs, balls) => (balls > 0 ? Math.round((runs * 10000) / balls) / 100 : 0);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const playerName = (match, id) => {
+  for (const team of match.teams) {
+    const player = team.players.find((item) => item.id === id);
+    if (player) return player.name;
+  }
+  return '';
+};
+const teamIndexOfPlayer = (match, id) => match.teams.findIndex((team) => team.players.some((player) => player.id === id));
+
+const blankBatter = () => ({ runs: 0, balls: 0, fours: 0, sixes: 0, out: null });
+const blankBowler = () => ({ balls: 0, runs: 0, wickets: 0, wd: 0, nb: 0 });
+
+function newInnings(battingTeam, striker, nonStriker, bowler) {
+  return {
+    battingTeam, runs: 0, wickets: 0, balls: 0, extras: { wd: 0, nb: 0, b: 0, lb: 0 },
+    striker, nonStriker, bowler, lastBowler: null, needBatter: null, needBowler: false, freeHit: false,
+    batters: { [striker]: blankBatter(), [nonStriker]: blankBatter() }, order: [striker, nonStriker],
+    bowlers: { [bowler]: blankBowler() }, fow: [], done: false, events: []
+  };
+}
+
+/** Everything about an innings except its event list: what an undo has to put back. */
+function snapshot(innings) {
+  const { events, ...rest } = innings;
+  return JSON.parse(JSON.stringify(rest));
+}
+function restore(innings, saved) {
+  const events = innings.events;
+  for (const key of Object.keys(innings)) delete innings[key];
+  Object.assign(innings, saved, { events });
+}
+
+const targetOf = (match) => (match.innings.length > 1 || match.innings[0]?.done ? match.innings[0].runs + 1 : null);
+
+// ---- Public operations -------------------------------------------------------------------------
+
+async function create(roomId, tokens, body) {
+  const room = await (await auctions()).findOne({ _id: roomId });
+  if (!room) throw notFound('This auction link does not exist.');
+  need(tokens.some((token) => sameSecret(token, room.hostToken)), 'Only the auction host can create matches.');
+  const count = await (await matches()).countDocuments({ roomId });
+  need(count < MAX_MATCHES, 'This auction already has the maximum number of matches.');
+
+  const teams = [body.teamA, body.teamB].map((teamId) => (room.teams || []).find((team) => team.id === teamId));
+  need(teams[0] && teams[1], 'Choose both teams.');
+  need(teams[0].id !== teams[1].id, 'Choose two different teams.');
+  const snapshotTeam = (team) => {
+    const players = (room.players || []).filter((player) => player.soldTo === team.id).map((player) => ({ id: player.id, name: text(player.name) }));
+    need(players.length >= 2, `${team.name} needs at least 2 players in its squad before a match can be set up.`);
+    return { id: team.id, name: text(team.name), color: text(team.color), players };
+  };
+  const overs = Number(body.overs ?? 10);
+  need(Number.isInteger(overs) && overs >= 1 && overs <= 50, 'Overs per innings must be a whole number from 1 to 50.');
+  const title = text(body.title).trim().slice(0, 60) || `Match ${count + 1}`;
+
+  const doc = {
+    _id: guid(), roomId, title, overs, createdAt: nowIso(), token: guid(), seq: 0, status: 'Upcoming',
+    teams: teams.map(snapshotTeam), toss: null, innings: [], result: null, potm: null
+  };
+  await (await matches()).insertOne(doc);
+  return summary(doc, true);
+}
+
+async function remove(roomId, matchId, tokens) {
+  need(await isHost(roomId, tokens), 'Only the auction host can delete matches.');
+  const result = await (await matches()).deleteOne({ _id: matchId, roomId });
+  if (!result.deletedCount) throw notFound('This match does not exist.');
+}
+
+async function list(roomId, tokens) {
+  const host = await isHost(roomId, tokens);
+  const docs = await (await matches()).find({ roomId }, { projection: { 'innings.events': 0 } }).toArray();
+  const order = { Live: 0, Upcoming: 1, Finished: 2 };
+  docs.sort((a, b) => (order[a.status] - order[b.status])
+    || (a.status === 'Finished' ? text(b.createdAt).localeCompare(text(a.createdAt)) : text(a.createdAt).localeCompare(text(b.createdAt))));
+  return docs.map((doc) => summary(doc, host));
+}
+
+async function read(roomId, matchId, tokens, since) {
+  const match = await loadMatch(roomId, matchId);
+  // Watchers poll with the version they already have, so there is nothing to send when it has not changed.
+  if (since !== null && since !== undefined && Number(since) === match.seq) return null;
+  return view(match, await canScore(match, tokens));
+}
+
+/** Applies one scoring command. `seq` must be the version the scorer is looking at, so double taps cannot score twice. */
+async function command(roomId, matchId, tokens, cmd) {
+  const match = await loadMatch(roomId, matchId);
+  if (!(await canScore(match, tokens))) throw forbidden('Your link does not allow scoring this match.');
+  need(Number(cmd.seq) === match.seq, 'The score changed on another device. It has been refreshed, please try again.');
+  const expected = match.seq;
+  apply(match, cmd);
+  match.seq++;
+  const saved = await (await matches()).replaceOne({ _id: match._id, seq: expected }, match);
+  if (!saved.matchedCount) throw conflict('The score changed on another device. It has been refreshed, please try again.');
+  return view(match, true);
+}
+
+// ---- Scoring rules -----------------------------------------------------------------------------
+
+function apply(match, cmd) {
+  const action = text(cmd.action);
+  switch (action) {
+    case 'start': return startMatch(match, cmd);
+    case 'startInnings': return startSecondInnings(match, cmd);
+    case 'abandon': return abandon(match, cmd);
+    case 'potm': return setPlayerOfMatch(match, cmd);
+    default: break;
+  }
+  const idx = match.innings.length - 1;
+  need(idx >= 0, 'Start the match first.');
+  const innings = match.innings[idx];
+  switch (action) {
+    case 'ball': return scoreBall(match, innings, idx, cmd);
+    case 'batter': return pickBatter(match, innings, cmd);
+    case 'bowler': return pickBowler(match, innings, cmd);
+    case 'swap': return swapStrike(match, innings);
+    case 'endInnings': return endInnings(match, innings, idx);
+    case 'undo': return undo(match, innings);
+    default: throw conflict('Unknown scoring action.');
+  }
+}
+
+function checkOpeners(match, battingTeam, cmd) {
+  const batting = match.teams[battingTeam].players, bowling = match.teams[1 - battingTeam].players;
+  const striker = text(cmd.striker), nonStriker = text(cmd.nonStriker), bowler = text(cmd.bowler);
+  need(batting.some((p) => p.id === striker) && batting.some((p) => p.id === nonStriker), `Choose both opening batters from ${match.teams[battingTeam].name}.`);
+  need(striker !== nonStriker, 'The two opening batters must be different players.');
+  need(bowling.some((p) => p.id === bowler), `Choose the opening bowler from ${match.teams[1 - battingTeam].name}.`);
+  return { striker, nonStriker, bowler };
+}
+
+function startMatch(match, cmd) {
+  need(match.status === 'Upcoming' && match.innings.length === 0, 'This match has already started.');
+  const winner = match.teams.findIndex((team) => team.id === cmd.tossWinner);
+  need(winner >= 0, 'Choose who won the toss.');
+  need(cmd.choice === 'bat' || cmd.choice === 'bowl', 'Choose whether the toss winner bats or bowls first.');
+  const battingTeam = cmd.choice === 'bat' ? winner : 1 - winner;
+  const { striker, nonStriker, bowler } = checkOpeners(match, battingTeam, cmd);
+  match.toss = { winner: match.teams[winner].id, choice: cmd.choice };
+  match.status = 'Live';
+  match.innings.push(newInnings(battingTeam, striker, nonStriker, bowler));
+}
+
+function startSecondInnings(match, cmd) {
+  need(match.status === 'Live' && match.innings.length === 1 && match.innings[0].done, 'The first innings is not finished yet.');
+  const battingTeam = 1 - match.innings[0].battingTeam;
+  const { striker, nonStriker, bowler } = checkOpeners(match, battingTeam, cmd);
+  match.innings.push(newInnings(battingTeam, striker, nonStriker, bowler));
+}
+
+function abandon(match, cmd) {
+  need(match.status !== 'Finished', 'This match is already finished.');
+  match.status = 'Finished';
+  match.result = { text: text(cmd.text).trim().slice(0, 120) || 'Match abandoned', winner: null, type: 'none' };
+  for (const innings of match.innings) {
+    innings.done = true; innings.needBatter = null; innings.needBowler = false;
+  }
+}
+
+function setPlayerOfMatch(match, cmd) {
+  need(match.status === 'Finished', 'Choose the player of the match once the match is finished.');
+  if (!cmd.playerId) { match.potm = null; return; }
+  need(teamIndexOfPlayer(match, cmd.playerId) >= 0, 'Choose a player from one of the two teams.');
+  match.potm = text(cmd.playerId);
+}
+
+function record(innings, kind, label, textLine, before, over) {
+  innings.events.push({ k: kind, label, text: textLine, over, before });
+}
+
+function scoreBall(match, innings, idx, cmd) {
+  need(match.status === 'Live', 'The match is not live.');
+  need(!innings.done, 'This innings is finished.');
+  need(!innings.needBatter, 'Choose the new batter first.');
+  need(!innings.needBowler, 'Choose the bowler for the next over first.');
+  const type = text(cmd.type);
+  need(BALL_TYPES.includes(type), 'Choose what happened on the ball.');
+  const runs = Number(cmd.runs ?? 0);
+  const limits = { run: [0, 6], noball: [0, 6], wide: [0, 4], bye: [1, 4], legbye: [1, 4] }[type];
+  need(Number.isInteger(runs) && runs >= limits[0] && runs <= limits[1], `Runs for this kind of ball must be from ${limits[0]} to ${limits[1]}.`);
+
+  let wicket = null;
+  if (cmd.wicket) {
+    const kind = text(cmd.wicket.kind);
+    need(WICKET_KINDS.includes(kind), 'Choose how the batter was out.');
+    const allowed = innings.freeHit || type === 'noball' ? ['runout']
+      : type === 'wide' ? ['stumped', 'runout', 'hitwicket']
+        : type === 'bye' || type === 'legbye' ? ['runout']
+          : WICKET_KINDS;
+    need(allowed.includes(kind), innings.freeHit || type === 'noball'
+      ? 'Only a run out is possible on a no-ball or a free hit.'
+      : 'That kind of dismissal is not possible on this kind of ball.');
+    const end = kind === 'runout' && cmd.wicket.out === 'nonStriker' ? 'nonStriker' : 'striker';
+    const bowlingTeam = match.teams[1 - innings.battingTeam].players;
+    const fielder = bowlingTeam.some((p) => p.id === cmd.wicket.fielder) ? cmd.wicket.fielder : null;
+    wicket = { kind, end, fielder };
+  }
+
+  const before = snapshot(innings);
+  const ballsBefore = innings.balls;
+  const legal = type === 'run' || type === 'bye' || type === 'legbye';
+  const penalty = type === 'wide' || type === 'noball' ? 1 : 0;
+  const added = penalty + runs;
+
+  const batterId = innings.striker, bowlerId = innings.bowler;
+  const batter = innings.batters[batterId], bowler = innings.bowlers[bowlerId];
+
+  innings.runs += added;
+  if (type === 'run' || type === 'noball') {
+    batter.runs += runs;
+    if (runs === 4) batter.fours++;
+    if (runs === 6) batter.sixes++;
+  }
+  if (type !== 'wide') batter.balls++;
+
+  if (type === 'wide') { innings.extras.wd += added; bowler.runs += added; bowler.wd += added; }
+  else if (type === 'noball') { innings.extras.nb += 1; bowler.runs += added; bowler.nb += 1; }
+  else if (type === 'bye') innings.extras.b += runs;
+  else if (type === 'legbye') innings.extras.lb += runs;
+  else bowler.runs += runs;
+  if (legal) { innings.balls++; bowler.balls++; }
+
+  let striker = innings.striker, nonStriker = innings.nonStriker;
+  let outId = null;
+  if (wicket) {
+    outId = wicket.end === 'striker' ? striker : nonStriker;
+    innings.batters[outId].out = { kind: wicket.kind, bowler: wicket.kind === 'runout' ? null : bowlerId, fielder: wicket.fielder };
+    innings.wickets++;
+    if (wicket.kind !== 'runout') bowler.wickets++;
+    innings.fow.push({ n: innings.wickets, runs: innings.runs, over: oversLabel(innings.balls), id: outId });
+    if (wicket.end === 'striker') striker = null; else nonStriker = null;
+  }
+  if (runs % 2 === 1) [striker, nonStriker] = [nonStriker, striker];
+  const overEnded = legal && innings.balls % 6 === 0;
+  if (overEnded) [striker, nonStriker] = [nonStriker, striker];
+  innings.striker = striker;
+  innings.nonStriker = nonStriker;
+  innings.freeHit = type === 'noball' ? true : legal ? false : innings.freeHit;
+
+  const squadSize = match.teams[innings.battingTeam].players.length;
+  const target = idx === 1 ? match.innings[0].runs + 1 : null;
+  const finished = innings.wickets >= squadSize - 1 || innings.balls >= match.overs * 6 || (target !== null && innings.runs >= target);
+  if (finished) {
+    innings.done = true;
+    innings.needBatter = null;
+    innings.needBowler = false;
+  } else {
+    if (striker === null) innings.needBatter = 'striker';
+    else if (nonStriker === null) innings.needBatter = 'nonStriker';
+    if (overEnded) { innings.lastBowler = bowlerId; innings.bowler = null; innings.needBowler = true; }
+  }
+
+  const labelRuns = { run: runs === 0 ? '•' : String(runs), wide: runs ? `Wd+${runs}` : 'Wd', noball: runs ? `Nb+${runs}` : 'Nb', bye: `B${runs}`, legbye: `Lb${runs}` }[type];
+  const label = wicket ? (runs ? `W+${runs}` : 'W') : labelRuns;
+  const who = `${playerName(match, bowlerId)} to ${playerName(match, batterId)}`;
+  const what = wicket
+    ? `OUT! ${playerName(match, outId)} ${{ bowled: 'bowled', caught: 'caught', lbw: 'lbw', runout: 'run out', stumped: 'stumped', hitwicket: 'hit wicket' }[wicket.kind]}`
+    : { run: runs === 0 ? 'no run' : runs === 4 ? 'FOUR' : runs === 6 ? 'SIX' : plural(runs, 'run'),
+        wide: runs ? `wide and ${plural(runs, 'run')}` : 'wide', noball: runs ? `no ball, ${plural(runs, 'run')} off the bat` : 'no ball',
+        bye: plural(runs, 'bye'), legbye: plural(runs, 'leg bye') }[type];
+  record(innings, 'ball', label, `${oversLabel(innings.balls)}  ${who}, ${what}`, before, Math.floor(ballsBefore / 6));
+
+  if (innings.done && idx === 1) finishMatch(match);
+}
+
+function finishMatch(match) {
+  const [first, second] = match.innings;
+  const firstTeam = match.teams[first.battingTeam], secondTeam = match.teams[second.battingTeam];
+  let result;
+  if (second.runs > first.runs) {
+    const left = secondTeam.players.length - 1 - second.wickets;
+    result = { text: `${secondTeam.name} won by ${plural(left, 'wicket')}`, winner: secondTeam.id, type: 'wickets' };
+  } else if (second.runs < first.runs) {
+    result = { text: `${firstTeam.name} won by ${plural(first.runs - second.runs, 'run')}`, winner: firstTeam.id, type: 'runs' };
+  } else result = { text: 'Match tied', winner: null, type: 'tie' };
+  match.status = 'Finished';
+  match.result = result;
+}
+
+function pickBatter(match, innings, cmd) {
+  need(innings.needBatter, 'No new batter is needed right now.');
+  const id = text(cmd.playerId);
+  need(match.teams[innings.battingTeam].players.some((p) => p.id === id), `Choose a player from ${match.teams[innings.battingTeam].name}.`);
+  need(!innings.batters[id], 'That player has already batted.');
+  const before = snapshot(innings);
+  innings.batters[id] = blankBatter();
+  innings.order.push(id);
+  innings[innings.needBatter] = id;
+  innings.needBatter = null;
+  record(innings, 'batter', '', `${playerName(match, id)} comes in to bat`, before, Math.floor(innings.balls / 6));
+}
+
+function pickBowler(match, innings, cmd) {
+  need(innings.needBowler, 'A new bowler is only needed at the end of an over.');
+  const id = text(cmd.playerId);
+  const squad = match.teams[1 - innings.battingTeam].players;
+  need(squad.some((p) => p.id === id), `Choose a player from ${match.teams[1 - innings.battingTeam].name}.`);
+  need(id !== innings.lastBowler || squad.length < 2, 'The same bowler cannot bowl two overs in a row.');
+  const before = snapshot(innings);
+  innings.bowlers[id] ||= blankBowler();
+  innings.bowler = id;
+  innings.needBowler = false;
+  record(innings, 'bowler', '', `${playerName(match, id)} to bowl`, before, Math.floor(innings.balls / 6));
+}
+
+function swapStrike(match, innings) {
+  need(match.status === 'Live' && !innings.done && !innings.needBatter && !innings.needBowler, 'Strike can only be changed during play.');
+  const before = snapshot(innings);
+  [innings.striker, innings.nonStriker] = [innings.nonStriker, innings.striker];
+  record(innings, 'swap', '', 'Batters swapped ends', before, Math.floor(innings.balls / 6));
+}
+
+function endInnings(match, innings, idx) {
+  need(match.status === 'Live' && !innings.done, 'This innings is already finished.');
+  const before = snapshot(innings);
+  innings.done = true;
+  innings.needBatter = null;
+  innings.needBowler = false;
+  record(innings, 'end', '', 'Innings ended by the scorer', before, Math.floor(innings.balls / 6));
+  if (idx === 1) finishMatch(match);
+}
+
+function undo(match, innings) {
+  need(!(match.status === 'Finished' && match.result?.type === 'none'), 'An abandoned match cannot be changed.');
+  need(innings.events.length > 0, 'There is nothing to undo.');
+  const event = innings.events.pop();
+  restore(innings, event.before);
+  if (match.status === 'Finished' && match.result?.type !== 'none') { match.status = 'Live'; match.result = null; match.potm = null; }
+}
+
+// ---- Views -------------------------------------------------------------------------------------
+
+function dismissal(match, out) {
+  if (!out) return null;
+  const bowler = out.bowler ? playerName(match, out.bowler) : '';
+  const fielder = out.fielder ? playerName(match, out.fielder) : '';
+  switch (out.kind) {
+    case 'bowled': return `b ${bowler}`;
+    case 'lbw': return `lbw b ${bowler}`;
+    case 'caught': return fielder ? `c ${fielder} b ${bowler}` : `c b ${bowler}`;
+    case 'stumped': return fielder ? `st ${fielder} b ${bowler}` : `st b ${bowler}`;
+    case 'hitwicket': return `hit wicket b ${bowler}`;
+    default: return fielder ? `run out (${fielder})` : 'run out';
+  }
+}
+
+function inningsView(match, innings, idx) {
+  const team = match.teams[innings.battingTeam];
+  const name = (id) => playerName(match, id);
+  const maxBalls = match.overs * 6;
+  const target = idx === 1 ? match.innings[0].runs + 1 : null;
+  const lastBall = [...innings.events].reverse().find((event) => event.k === 'ball');
+  const overIndex = lastBall ? lastBall.over : 0;
+  const live = match.status === 'Live' && !innings.done;
+  const view = {
+    index: idx, team: team.name, teamId: team.id, color: team.color, runs: innings.runs, wickets: innings.wickets,
+    balls: innings.balls, overs: oversLabel(innings.balls), maxOvers: match.overs, done: innings.done,
+    runRate: rate(innings.runs, innings.balls),
+    extras: { ...innings.extras, total: innings.extras.wd + innings.extras.nb + innings.extras.b + innings.extras.lb },
+    batting: innings.order.map((id) => {
+      const b = innings.batters[id];
+      return { id, name: name(id), runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes, strikeRate: strikeRate(b.runs, b.balls),
+        out: dismissal(match, b.out), striker: live && id === innings.striker, nonStriker: live && id === innings.nonStriker };
+    }),
+    yetToBat: team.players.filter((p) => !innings.batters[p.id]).map((p) => ({ id: p.id, name: p.name })),
+    bowling: Object.entries(innings.bowlers).map(([id, b]) => ({
+      id, name: name(id), overs: oversLabel(b.balls), runs: b.runs, wickets: b.wickets, economy: rate(b.runs, b.balls), wides: b.wd, noBalls: b.nb,
+      current: live && id === innings.bowler })),
+    fow: innings.fow.map((item) => ({ n: item.n, runs: item.runs, over: item.over, name: name(item.id) })),
+    striker: innings.striker, nonStriker: innings.nonStriker, bowler: innings.bowler,
+    needBatter: innings.needBatter, needBowler: innings.needBowler, freeHit: live && innings.freeHit,
+    thisOver: innings.events.filter((event) => event.k === 'ball' && event.over === overIndex).map((event) => event.label),
+    recent: innings.events.filter((event) => event.k === 'ball').slice(-8).reverse().map((event) => event.text),
+    canUndo: innings.events.length > 0
+  };
+  if (target !== null) {
+    const runsNeeded = Math.max(0, target - innings.runs), left = Math.max(0, maxBalls - innings.balls);
+    view.target = target;
+    view.need = runsNeeded;
+    view.ballsLeft = left;
+    view.requiredRate = runsNeeded > 0 && left > 0 ? rate(runsNeeded, left) : 0;
+  }
+  return view;
+}
+
+function summary(doc, host) {
+  const scores = (doc.innings || []).map((innings) => ({
+    team: doc.teams[innings.battingTeam].name, color: doc.teams[innings.battingTeam].color,
+    runs: innings.runs, wickets: innings.wickets, overs: oversLabel(innings.balls), done: innings.done
+  }));
+  return {
+    id: doc._id, title: doc.title, overs: doc.overs, status: doc.status, createdAt: doc.createdAt,
+    teams: doc.teams.map((team) => ({ id: team.id, name: team.name, color: team.color })),
+    scores, result: doc.result?.text ?? null,
+    potm: doc.potm ? playerName(doc, doc.potm) : null,
+    scorerKey: host ? doc.token : null
+  };
+}
+
+function view(match, scorer) {
+  const innings = match.innings.map((item, idx) => inningsView(match, item, idx));
+  const current = innings.length ? innings[innings.length - 1] : null;
+  return {
+    id: match._id, roomId: match.roomId, title: match.title, overs: match.overs, status: match.status, seq: match.seq,
+    teams: match.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, players: team.players })),
+    toss: match.toss ? { team: match.teams.find((team) => team.id === match.toss.winner)?.name, choice: match.toss.choice } : null,
+    innings, result: match.result, potm: match.potm ? { id: match.potm, name: playerName(match, match.potm) } : null,
+    canScore: scorer,
+    awaitingSecondInnings: match.status === 'Live' && match.innings.length === 1 && match.innings[0].done,
+    target: targetOf(match),
+    headline: current ? `${current.team} ${current.runs}/${current.wickets} (${current.overs} ov)` : 'Match not started'
+  };
+}
+
+module.exports = { create, remove, list, read, command };

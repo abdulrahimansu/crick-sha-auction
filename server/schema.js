@@ -5,10 +5,11 @@
 //   users       Everyone who can sign in. Documents have role "owner" or "customer" (customers are the
 //               accounts the owner issues). _id is the user's id, username is unique and lowercase.
 //   auctions    One document per auction (teams, players, bids, registrations).
+//   matches     One document per score board match (teams, innings, ball-by-ball events), linked by roomId.
 //   audit       Owner and customer activity log.
 //   ratelimits  Sign-in throttling and registration limits (documents expire by themselves).
 
-const COLLECTIONS = ['users', 'auctions', 'audit', 'ratelimits'];
+const COLLECTIONS = ['users', 'auctions', 'audit', 'ratelimits', 'matches'];
 
 async function ensureSchema(db) {
   const existing = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((item) => item.name));
@@ -24,6 +25,7 @@ async function ensureSchema(db) {
     db.collection('users').createIndex({ username: 1 }, { unique: true }),
     db.collection('users').createIndex({ role: 1 }),
     db.collection('auctions').createIndex({ accountId: 1 }),
+    db.collection('matches').createIndex({ roomId: 1 }),
     db.collection('ratelimits').createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
   ]);
 

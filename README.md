@@ -87,6 +87,7 @@ The Node.js version creates its database layout automatically on first start (or
 | --- | --- |
 | `users` | Everyone who can sign in: the owner (`role: "owner"`, `_id: "owner"`) and the customer accounts the owner issues (`role: "customer"`). `username` is unique and lowercase. Passwords are salted PBKDF2 hashes. |
 | `auctions` | One document per auction: teams, players, bids and player registrations. |
+| `matches` | Score Board matches, one document each (teams, innings, ball-by-ball events), linked to an auction by `roomId`. |
 | `audit` | Owner and customer activity log. |
 | `ratelimits` | Sign-in throttling and registration limits (entries expire by themselves). |
 

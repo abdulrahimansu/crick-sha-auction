@@ -9,6 +9,7 @@ const { HttpError } = require('./errors');
 const sessions = require('./sessions');
 const auctions = require('./auctions');
 const accounts = require('./accounts');
+const score = require('./score');
 
 const MAX_BODY = 2 * 1024 * 1024;
 
@@ -187,6 +188,36 @@ async function registerRoute(req, res, parts, method) {
   return send(res, 404, { error: 'Not found.' });
 }
 
+// ---- /api/score --------------------------------------------------------------------------------
+
+// GET  /api/score/:room              matches of an auction (public; the host also gets each scorer key)
+// POST /api/score/:room              create a match (host)
+// GET  /api/score/:room/:match       live score (public)
+// POST /api/score/:room/:match       score the match (scorer key or host)
+// DELETE /api/score/:room/:match     delete the match (host)
+async function scoreRoute(req, res, parts, method, query) {
+  const [, roomId, matchId] = parts; // parts[0] === 'score'
+  if (!roomId) return send(res, 404, { error: 'Not found.' });
+  const tokens = [header(req, 'x-scorer-key'), header(req, 'x-auction-key')].filter(Boolean);
+  if (!matchId) {
+    if (method === 'GET') return send(res, 200, await score.list(roomId, tokens));
+    if (method === 'POST') return send(res, 200, await score.create(roomId, tokens, await readBody(req)));
+  } else {
+    if (method === 'GET') {
+      const raw = query.get('since');
+      const since = raw !== null && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
+      const state = await score.read(roomId, matchId, tokens, since);
+      return state === null ? send(res, 204) : send(res, 200, state);
+    }
+    if (method === 'POST') return send(res, 200, await score.command(roomId, matchId, tokens, await readBody(req)));
+    if (method === 'DELETE') {
+      await score.remove(roomId, matchId, tokens);
+      return send(res, 200, { deleted: true });
+    }
+  }
+  return send(res, 404, { error: 'Not found.' });
+}
+
 // ---- Entry point -------------------------------------------------------------------------------
 
 async function handle(req, res) {
@@ -205,6 +236,8 @@ async function handle(req, res) {
       return await auctionRoute(req, res, parts, method, url.searchParams);
     } else if (parts[0] === 'register') {
       return await registerRoute(req, res, parts, method);
+    } else if (parts[0] === 'score') {
+      return await scoreRoute(req, res, parts, method, url.searchParams);
     }
     return send(res, 404, { error: 'Not found.' });
   } catch (error) {

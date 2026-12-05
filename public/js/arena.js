@@ -30,7 +30,7 @@ let updatePending = false;
 let busy = false;
 let editing = false;
 let toastTimer;
-const sections = [['◉','Live Auction'],['♙','Player Pool'],['◈','Teams'],['▤','Results'],['⚙','Settings']];
+const sections = [['◉','Live Auction'],['♙','Player Pool'],['◈','Teams'],['▤','Results'],['◔','Score Board'],['⚙','Settings']];
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const initial = (name) => name.split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase();
 const money = (value) => `${esc(state.settings.currency)} ${Number(value).toLocaleString('en')}`;
@@ -274,7 +274,7 @@ function openAuction(auctionId) {
 
 function header() {
   $('page-name').textContent = page;
-  const nav = host() ? sections : sections.filter(([,name]) => ['Live Auction','Teams','Results'].includes(name));
+  const nav = host() ? sections : sections.filter(([,name]) => ['Live Auction','Teams','Results','Score Board'].includes(name));
   $('nav').innerHTML = nav.map(([symbol,name]) => `<button class="nav-btn ${page === name ? 'active' : ''}" type="button" data-page="${name}" ${page === name ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${symbol}</span>${name}</button>`).join('');
   $('side-bottom').innerHTML = host() ? btn('My account','home','subtle') : state.role === 'host' ? btn('My account','home','subtle') : esc(teamFor(state.teamId)?.name || 'Spectator view');
   $('top-actions').innerHTML = host()
@@ -550,6 +550,57 @@ function results() {
    `<section class="panel table-wrap">${rows.length ? `<table><thead><tr><th>Player</th><th>Status</th><th>Team</th><th>Amount</th><th>Time</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(playerFor(row.playerId)?.name)}</td><td>${badge(row.status)}</td><td>${esc(teamFor(row.teamId)?.name ?? '—')}</td><td>${row.amount ? money(row.amount) : '—'}</td><td>${esc(new Date(row.at).toLocaleString())}</td><td>${row.status === 'Sold' ? btn('Poster','resultPoster','tiny',String(row.index)) : ''}</td></tr>`).join('')}</tbody></table>`:empty('No lots have been closed.')}</section>`;
 }
 
+// ---- Score Board: matches between this auction's teams. Scoring itself happens on /score. ----------
+let matchList = null;
+let matchJson = '';
+const isHostRole = () => state?.role === 'host';
+function scoreLink(m, withKey) {
+  const url = new URL('/score', location.origin);
+  url.searchParams.set('room', id);
+  url.searchParams.set('match', m.id);
+  if (withKey && m.scorerKey) url.hash = 'scorer=' + m.scorerKey;
+  return url.href;
+}
+async function loadMatches() {
+  if (!id || !state) return;
+  try {
+    const next = await request('/api/score/' + id);
+    const json = JSON.stringify(next);
+    if (json === matchJson) return;
+    matchJson = json;
+    matchList = next;
+    const typing = content.contains(document.activeElement) && document.activeElement.matches('input,select');
+    if (page === 'Score Board' && !dialog.open && !typing) render();
+  } catch { /* the list is retried on the next tick */ }
+}
+function matchCard(m) {
+  const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
+  const actions = isHostRole()
+    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${btn('Delete','deleteMatch','tiny rose',m.id)}`
+    : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
+  return `<article class="panel match-card"><div class="panel-body">
+    <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
+    ${scores}${m.result ? `<p class="match-result">${esc(m.result)}</p>` : ''}${m.potm ? `<p class="small">★ Player of the match: <strong>${esc(m.potm)}</strong></p>` : ''}
+    <div class="actions close-actions">${actions}</div></div></article>`;
+}
+function scoreBoard() {
+  const eligible = state.teams.filter(team => roster(team).length >= 2);
+  const form = isHostRole()
+    ? panel('New match', eligible.length >= 2
+      ? `<form id="match-form" class="form-grid">
+          ${field('Match title (optional)','title','','text',{max:60,wide:true})}
+          <label class="control">Team A<select name="teamA">${eligible.map((t,i)=>`<option value="${esc(t.id)}" ${i===0?'selected':''}>${esc(t.name)} (${roster(t).length} players)</option>`).join('')}</select></label>
+          <label class="control">Team B<select name="teamB">${eligible.map((t,i)=>`<option value="${esc(t.id)}" ${i===1?'selected':''}>${esc(t.name)} (${roster(t).length} players)</option>`).join('')}</select></label>
+          ${field('Overs per innings','overs',10,'number',{required:true,min:1,max:50})}
+          <button class="btn primary wide">Create match</button></form>
+          <p class="muted small">Players come from each team’s squad. After creating a match, copy its scorer link and send it to whoever will keep score. They do not need a login.</p>`
+      : empty('At least two teams with two or more players each are needed to create a match. Teams and squads come from the auction.'))
+    : '';
+  const rows = matchList === null ? '' : matchList.length ? `<div class="match-list">${matchList.map(matchCard).join('')}</div>` : empty('No matches yet.');
+  const listUrl = new URL('/score',location.origin); listUrl.searchParams.set('room',id);
+  return heading('Score Board','Live scores, match results and player of the match.',`<div class="actions"><a class="btn subtle" href="${esc(listUrl.href)}" target="_blank" rel="noopener">Public score page</a></div>`)+form+rows;
+}
+
 const BOWLING = ['Right-arm fast','Right-arm fast-medium','Right-arm medium','Right-arm off spin','Right-arm leg spin','Left-arm fast','Left-arm medium','Left-arm orthodox','Left-arm wrist spin','Does not bowl'];
 function field(label,name,value,type='text', {required=false,min,max,wide=false,list}={}) {
   const limit = type === 'number' ? `${min!=null?`min="${min}"`:''} ${max!=null?`max="${max}"`:''}` : (max != null ? `maxlength="${max}"` : '');
@@ -589,7 +640,7 @@ function render() {
   document.body.classList.toggle('stage-on', staged);
   if (celebrationOn) { content.innerHTML = celebrationView(); return; }
   if (staged) { content.innerHTML = stageView(); updateBidLabels(); return; }
-  const views = {'Live Auction':dashboard, Display:dashboard, 'Player Pool':players, Teams:teams, Results:results, Settings:settings};
+  const views = {'Live Auction':dashboard, Display:dashboard, 'Player Pool':players, Teams:teams, Results:results, 'Score Board':scoreBoard, Settings:settings};
   content.innerHTML = views[page]();
 }
 
@@ -861,6 +912,14 @@ const handlers = {
   toggleRegistration:()=>command('registration',{open:!state.registration.open},state.registration.open ? 'Registration closed.' : 'Registration opened.'),
   shuffle:()=>{ if (confirm('Shuffle the player list into a random order? The queue follows this order.')) command('shuffle',{},'Players shuffled.'); },
   copyHost:()=>copy(link('host')),
+  openMatch:target=>{ const m = matchList?.find(x => x.id === target); if (m) window.open(scoreLink(m, isHostRole()), '_blank', 'noopener'); },
+  copyScorer:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, true)); },
+  copyLive:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, false)); },
+  deleteMatch:async target=>{
+    const m = matchList?.find(x => x.id === target);
+    if (!m || !confirm(`Delete "${m.title}"? Its score and scorer link will be removed.`)) return;
+    try { await request(`/api/score/${id}/${target}`, { method:'DELETE' }); toast('Match deleted.'); await loadMatches(); } catch (error) { toast(error.message, true); }
+  },
   start:target=>command('start',{playerId:target},'Lot opened.'),
   sold:target=>confirmAction('sold',target,'Mark player sold',`Award ${playerFor(target).name} to ${teamFor(state.currentBid.teamId).name} for ${state.currentBid.amount.toLocaleString()} ${state.settings.currency}?`),
   hold:target=>confirmAction('hold',target,'Hold player','Return this player to the queue? A reopened lot starts with fresh bidding.'),
@@ -912,6 +971,7 @@ function navigate(view) {
   page = view;
   editing = false;
   render();
+  if (view === 'Score Board') loadMatches();
   window.scrollTo(0,0);
 }
 document.addEventListener('click',event=>{
@@ -943,7 +1003,7 @@ document.addEventListener('submit',async event=>{
   const form=event.target;
   // Read the id attribute: forms with a field named "id" (team and player forms) shadow form.id with that input.
   const formId=form.getAttribute('id');
-  if (!['bid-form','settings-form','modal-form','login-form'].includes(formId)) return;
+  if (!['bid-form','settings-form','modal-form','login-form','match-form'].includes(formId)) return;
   event.preventDefault();
   if (busy || form.dataset.sending) return;
   form.dataset.sending = 'true';
@@ -952,6 +1012,12 @@ document.addEventListener('submit',async event=>{
     if (formId==='login-form') {
       await request('/api/account/login', { method:'POST', secret:null, body:{ username:data.get('username'), password:data.get('password') } });
       await landing();
+    } else if (formId==='match-form') {
+      if (data.get('teamA') === data.get('teamB')) throw new Error('Choose two different teams.');
+      const created = await request(`/api/score/${id}`, { method:'POST', body:{ title:data.get('title'), teamA:data.get('teamA'), teamB:data.get('teamB'), overs:Number(data.get('overs')) } });
+      toast('Match created. Copy its scorer link to share.');
+      await loadMatches();
+      if (created?.id && matchList?.some(m => m.id === created.id)) form.reset();
     } else if (formId==='bid-form') {
       const teamId = event.submitter?.dataset.team;
       if (!teamId) throw new Error('Pick the bidding team first.');
@@ -999,4 +1065,5 @@ if (params.has('settings') && token && !teamKey) page='Settings';
 if (id) {
   await refresh();
   setInterval(refresh,1800);
+  setInterval(()=>{ if (page === 'Score Board' && !document.hidden) loadMatches(); },3000);
 } else landing();
