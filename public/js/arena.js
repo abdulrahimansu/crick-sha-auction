@@ -578,7 +578,7 @@ async function loadMatches() {
 function matchCard(m) {
   const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
   const actions = isHostRole()
-    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${btn('Delete','deleteMatch','tiny rose',m.id)}`
+    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${btn('Copy overlay link','copyOverlay','tiny',m.id)}${btn('Delete','deleteMatch','tiny rose',m.id)}`
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
   return `<article class="panel match-card"><div class="panel-body">
     <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
@@ -926,6 +926,7 @@ const handlers = {
   openMatch:target=>{ const m = matchList?.find(x => x.id === target); if (m) window.open(scoreLink(m, isHostRole()), '_blank', 'noopener'); },
   copyScorer:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, true)); },
   copyLive:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, false)); },
+  copyOverlay:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, false) + '&overlay=1'); },
   deleteMatch:async target=>{
     const m = matchList?.find(x => x.id === target);
     if (!m || !confirm(`Delete "${m.title}"? Its score and scorer link will be removed.`)) return;
