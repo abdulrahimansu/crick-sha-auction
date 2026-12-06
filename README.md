@@ -56,7 +56,8 @@ You (the owner) host the app on one server and issue accounts to your customers.
 - Set `Admin__WhatsApp` to your number in international format without `+` (for example `96890000000`). Customers whose account has expired see **Contact admin on WhatsApp**.
 - In the admin panel, **Create account** generates a username and password (shown once, with a **Send on WhatsApp** button). Each account may create **one auction** (you can change the count) that stays open for **3 days** by default (set per account).
 - The auction ends when the customer presses **Finish auction**, or when the time window passes. After that the auction is read-only for everyone (hosts, teams and spectators). The customer can still sign in, view everything, and export results, but **creating a new auction is disabled**.
-- To let a customer run another auction, press **Renew (+1 auction)** next to their account. You can also disable an account, reset its password, or delete an account that has never created an auction.
+- Each account has three limits: **auctions**, **tournaments** (own teams and players plus the Score Board, no bidding) and **matches** in total (blank = unlimited). Press **Edit limits** next to an account to change them; enter the total allowed, including what was already used. Deleted matches still count as used. You can also disable an account, reset its password, or delete an account that has never created an auction.
+- **Usage report** (button at the top of the admin panel) shows, for a date range, how many auctions, tournaments and matches each customer created. Enter your price per auction, tournament and match to get the amount due per customer, then download it as Excel or CSV, or print it. Prices are remembered in your browser.
 - Account data is kept in the MongoDB `accounts` collection (passwords are salted hashes). Admin actions are logged in the `audit` collection.
 
 ## Data storage

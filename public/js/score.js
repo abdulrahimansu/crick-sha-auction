@@ -6,9 +6,13 @@ const params = new URLSearchParams(location.search);
 const fragment = new URLSearchParams(location.hash.slice(1));
 const roomId = params.get('room');
 const matchId = params.get('match');
+import { overlayHtml, sampleMatch, THEMES, themeById } from '/js/overlay.js';
 // Overlay mode (?overlay=1): only the score strip, on a transparent background, for a video streaming tool such as OBS.
 const overlay = params.get('overlay') === '1' && !!matchId;
+const themeId = themeById(params.get('theme')).id;
+const gallery = params.get('themes') === '1' && !!matchId && !overlay;
 if (overlay) document.body.classList.add('overlay');
+if (gallery) document.body.classList.add('gallery');
 const scorerStore = 'crick-sha-scorer:' + matchId;
 let scorerKey = fragment.get('scorer') || '';
 if (scorerKey) { try { localStorage.setItem(scorerStore, scorerKey); } catch { /* private mode */ } }
@@ -77,42 +81,30 @@ const pick = (name, label, players, fallbackIndex, blank = '') => {
   return `<label class="control">${label}<select name="${name}" ${blank ? '' : 'required'}>${options(players, value, blank)}</select></label>`;
 };
 
-// ---- Video overlay -------------------------------------------------------------------------------
+// ---- Overlay design gallery -----------------------------------------------------------------------
 
-// Broadcast-style score strip for a live stream (OBS Browser source): batters left, score centre, bowler and this over right.
-function overlayView() {
+const overlayUrl = (theme) => matchUrl(false) + '&overlay=1&theme=' + theme;
+
+// Every design side by side on a stand-in video frame, so a streamer can pick one and copy its link.
+function galleryView() {
   if (!match) return '';
-  const inn = current();
-  const bar = (inner) => `<div class="ov-bar">${inner}</div>`;
-  const liveTag = match.status === 'Live' ? '<span class="ov-live"><i></i>LIVE</span>' : `<span class="ov-live off">${esc(match.status)}</span>`;
-  if (!inn) {
-    return bar(`<div class="ov-side"></div><div class="ov-center"><div class="ov-tag">${liveTag}</div><strong>${esc(match.teams[0].name)}<em>v</em>${esc(match.teams[1].name)}</strong><small>${esc(match.title)}</small></div><div class="ov-side"></div>`);
-  }
-  if (match.status === 'Finished' && match.result) {
-    return bar(`<div class="ov-side"></div><div class="ov-center"><div class="ov-tag"><span class="ov-live off">Result</span></div><strong>${esc(match.result.text)}</strong><small>${esc(match.title)}</small></div><div class="ov-side"></div>`);
-  }
-  const batters = inn.batting.filter(b => b.striker || b.nonStriker);
-  const bowler = inn.bowling.find(b => b.current);
-  const chasing = match.innings.length > 1 && !inn.done && match.status === 'Live';
-  const sub = chasing
-    ? `${esc(inn.team)} need <b>${inn.need}</b> from <b>${inn.ballsLeft}</b> balls · RRR <b>${fixed(inn.requiredRate)}</b>`
-    : `CRR <b>${fixed(inn.runRate)}</b>${inn.target ? ` · Target <b>${inn.target}</b>` : ''}`;
-  const kindOf = (label) => label === 'W' ? 'w' : (label === '4' || label === '6') ? 'b' : /^(Wd|Nb|B|Lb)/i.test(label) ? 'x' : '';
-  return bar(`
-    <div class="ov-side ov-bat">
-      ${batters.map(b => `<div class="ov-row ${b.striker ? 'on' : ''}"><span class="ov-name">${esc(b.name)}</span><span class="ov-figs"><b>${b.runs}</b><small>(${b.balls})</small></span></div>`).join('')}
-    </div>
-    <div class="ov-center" style="--team:${esc(inn.color || '#8b5cf6')}">
-      <div class="ov-tag">${liveTag}<span>${inn.index === 0 ? '1st' : '2nd'} innings</span></div>
-      <div class="ov-line"><span class="ov-team">${esc(inn.team)}</span><span class="ov-score">${inn.runs}<i>/</i>${inn.wickets}</span><span class="ov-overs">${esc(inn.overs)} <small>ov</small></span></div>
-      <div class="ov-sub">${sub}</div>
-    </div>
-    <div class="ov-side ov-bowl">
-      ${bowler ? `<div class="ov-row"><span class="ov-name">${esc(bowler.name)}</span><span class="ov-figs"><b>${bowler.runs}-${bowler.wickets}</b><small>${esc(bowler.overs)} ov</small></span></div>` : ''}
-      <div class="ov-over">${inn.thisOver.map(label => `<span class="ov-ball ${kindOf(label)}">${esc(label)}</span>`).join('')}</div>
-    </div>`);
+  const real = match.status === 'Live' && match.innings.length > 0;
+  const data = real ? match : sampleMatch(match);
+  const cards = THEMES.map(t => `<article class="gal-card">
+    <div class="gal-frame"><div class="gal-stage">${overlayHtml(data, t.id)}</div></div>
+    <div class="gal-meta"><div><strong>${esc(t.name)}</strong><small>${esc(t.note)}</small></div>
+      <div class="gal-actions">${button('Copy link', 'copyTheme', { v: t.id, cls: 'primary tiny' })}<a class="btn tiny" href="${esc(overlayUrl(t.id))}" target="_blank" rel="noopener">Open</a></div></div>
+  </article>`).join('');
+  return `<div class="heading"><div><h1>Choose a score overlay design</h1><p>${esc(match.teams[0].name)} v ${esc(match.teams[1].name)} · ${real ? 'showing the live score' : 'sample numbers are shown until the match starts, then your real score appears'}.</p></div></div>
+    <section class="panel"><div class="panel-body gal-help"><b>How to use it in OBS:</b> pick a design, press <b>Copy link</b>, then in OBS add a <b>Browser</b> source, paste the link, and set Width <b>1920</b> and Height <b>1080</b>. The background is transparent, so only the score shows over your video.</div></section>
+    <div class="gal-grid">${cards}</div>`;
 }
 
+function fitGallery() {
+  const frame = document.querySelector('.gal-frame');
+  if (frame) document.documentElement.style.setProperty('--gk', String(frame.clientWidth / 1920));
+}
+window.addEventListener('resize', fitGallery);
 // ---- Match list ----------------------------------------------------------------------------------
 
 function listView() {
@@ -359,11 +351,12 @@ function wicketDialog() {
 function render() {
   content.setAttribute('aria-busy', 'false');
   if (overlay) {
-    content.innerHTML = overlayView();
+    content.innerHTML = overlayHtml(match, themeId);
     if (match) document.title = `${match.headline} · Score overlay`;
     return;
   }
-  content.innerHTML = matchId ? matchView() : listView();
+  content.innerHTML = gallery ? galleryView() : matchId ? matchView() : listView();
+  if (gallery) fitGallery();
   if (match) document.title = `${match.headline} · ${match.teams[0].name} v ${match.teams[1].name} · Score Board`;
 }
 
@@ -448,6 +441,7 @@ const ACTIONS = {
   potm: (v) => act({ action: 'potm', playerId: match.potm?.id === v ? '' : v }, match.potm?.id === v ? 'Player of the match cleared.' : 'Player of the match saved.'),
   copyWatch: () => copy(matchUrl(false), 'Live score link'),
   copyScorer: () => copy(matchUrl(true), 'Scorer link'),
+  copyTheme: (v) => copy(overlayUrl(v), 'Overlay link'),
   back: () => { location.href = '/score?room=' + encodeURIComponent(roomId); },
   closeDialog: () => dialog.close()
 };

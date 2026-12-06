@@ -111,17 +111,18 @@ async function adminLogin(req, res) {
   return send(res, 200, { signedIn: true });
 }
 
-async function adminRoute(req, res, parts, method) {
+async function adminRoute(req, res, parts, method, query) {
   const [, first, id, action] = parts; // parts[0] === 'admin'
   if (first === 'login' && method === 'POST') return adminLogin(req, res);
   const isOwner = sessions.read(req)?.role === sessions.OWNER;
   if (first === 'me' && method === 'GET') return send(res, 200, { signedIn: isOwner });
 
-  const known = first === 'audit' || first === 'accounts' || first === 'auctions';
+  const known = first === 'audit' || first === 'accounts' || first === 'auctions' || first === 'report';
   if (!known) return send(res, 404, { error: 'Not found.' });
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
 
   if (first === 'audit' && method === 'GET') return send(res, 200, await accounts.recentAudit(40));
+  if (first === 'report' && method === 'GET') return send(res, 200, await accounts.report(query.get('from'), query.get('to')));
   if (first === 'auctions' && id && action === 'reopen' && method === 'POST') {
     const body = await readBody(req);
     return send(res, 200, await accounts.reopenAuction(id, Number.isInteger(body.days) ? body.days : null));
@@ -130,7 +131,7 @@ async function adminRoute(req, res, parts, method) {
     if (method === 'GET') return send(res, 200, await accounts.listForAdmin());
     if (method === 'POST') {
       const body = await readBody(req);
-      return send(res, 200, await accounts.create(body.displayName, body.phone, body.username, body.validityDays, body.credits));
+      return send(res, 200, await accounts.create(body.displayName, body.phone, body.username, body.validityDays, body.credits, body.tournaments, body.matches));
     }
   }
   if (first === 'accounts' && id && !action && method === 'DELETE') {
@@ -142,6 +143,7 @@ async function adminRoute(req, res, parts, method) {
     if (action === 'renew') return send(res, 200, await accounts.renew(id, body.validityDays ?? null));
     if (action === 'disabled') return send(res, 200, await accounts.setDisabled(id, body.disabled === true));
     if (action === 'password') return send(res, 200, await accounts.resetPassword(id));
+    if (action === 'limits') return send(res, 200, await accounts.setLimits(id, body));
   }
   return send(res, 404, { error: 'Not found.' });
 }
@@ -160,7 +162,7 @@ async function auctionRoute(req, res, parts, method, query) {
     }
     if (role?.role !== sessions.CUSTOMER)
       return send(res, 401, { error: 'Please sign in with your account to create an auction.' });
-    return send(res, 200, await accounts.startAuction(role.id));
+    return send(res, 200, await accounts.startAuction(role.id, query.get('kind') === 'tournament' ? 'tournament' : 'auction'));
   }
   if (id && !action && method === 'GET') {
     const raw = query.get('since');
@@ -232,7 +234,7 @@ async function handle(req, res) {
       if (parts[1] === 'login' && method === 'POST') return await accountLogin(req, res);
       if (parts[1] === 'logout' && method === 'POST') return accountLogout(req, res);
     } else if (parts[0] === 'admin') {
-      return await adminRoute(req, res, parts, method);
+      return await adminRoute(req, res, parts, method, url.searchParams);
     } else if (parts[0] === 'auctions') {
       return await auctionRoute(req, res, parts, method, url.searchParams);
     } else if (parts[0] === 'register') {

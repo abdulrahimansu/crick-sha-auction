@@ -78,10 +78,11 @@ const isLocked = (room) => !!room.completed || (!!room.expiresAt && Date.now() >
 
 // ---- Public operations -------------------------------------------------------------------------
 
-async function create(demo, accountId = null, validityDays = 0) {
+/** kind is 'auction' (bidding) or 'tournament' (teams bring their own players). */
+async function create(demo, accountId = null, validityDays = 0, kind = 'auction') {
   const now = Date.now();
   const room = {
-    id: guid(), hostToken: guid(), revision: 0, demo: !!demo, accountId, createdAt: new Date(now).toISOString(),
+    id: guid(), hostToken: guid(), revision: 0, demo: !!demo, kind: kind === 'tournament' ? 'tournament' : 'auction', accountId, createdAt: new Date(now).toISOString(),
     expiresAt: null, completed: false, completedAt: null, registrationToken: guid(), registrationOpen: true,
     registrations: [], settings: newSettings(), teams: [], players: [], activePlayer: null, bids: [], results: []
   };
@@ -108,11 +109,11 @@ async function create(demo, accountId = null, validityDays = 0) {
 async function summaries(ids) {
   if (!ids.length) return [];
   const docs = await (await auctions()).find({ _id: { $in: ids } }, {
-    projection: { 'settings.name': 1, 'settings.sport': 1, demo: 1, completed: 1, createdAt: 1, expiresAt: 1, completedAt: 1, hostToken: 1 }
+    projection: { 'settings.name': 1, 'settings.sport': 1, demo: 1, kind: 1, completed: 1, createdAt: 1, expiresAt: 1, completedAt: 1, hostToken: 1 }
   }).toArray();
   const byId = new Map(docs.map((doc) => [doc._id, doc]));
   return ids.map((id) => byId.get(id)).filter(Boolean).map((doc) => ({
-    id: doc._id, name: doc.settings?.name ?? '', sport: doc.settings?.sport ?? '', demo: !!doc.demo,
+    id: doc._id, name: doc.settings?.name ?? '', sport: doc.settings?.sport ?? '', demo: !!doc.demo, kind: doc.kind === 'tournament' ? 'tournament' : 'auction',
     completed: !!doc.completed, locked: isLocked(doc), createdAt: doc.createdAt ?? null,
     expiresAt: doc.expiresAt ?? null, completedAt: doc.completedAt ?? null, hostToken: doc.hostToken
   }));
@@ -192,8 +193,13 @@ function applyHostCommand(room, command) {
       break;
     }
     case 'deleteTeam':
-      need(!room.players.some((player) => player.soldTo === command.teamId)
-        && !room.bids.some((bid) => bid.teamId === command.teamId), 'Teams with auction activity cannot be removed.');
+      if (room.kind === 'tournament') {
+        // Squads are typed in or imported, so a team can be removed together with its players.
+        room.players = room.players.filter((player) => player.soldTo !== command.teamId);
+      } else {
+        need(!room.players.some((player) => player.soldTo === command.teamId)
+          && !room.bids.some((bid) => bid.teamId === command.teamId), 'Teams with auction activity cannot be removed.');
+      }
       room.teams = room.teams.filter((team) => team.id !== command.teamId);
       break;
     case 'importSquads':
@@ -429,7 +435,7 @@ function view(room, token) {
   const teamId = (token && room.teams.find((team) => team.token === token)?.id) || null;
   const lastResult = room.activePlayer ? [...room.results].reverse().find((result) => result.playerId === room.activePlayer) : null;
   return {
-    id: room.id, demo: !!room.demo, revision: room.revision, settings: room.settings,
+    id: room.id, demo: !!room.demo, kind: room.kind === 'tournament' ? 'tournament' : 'auction', revision: room.revision, settings: room.settings,
     players: host ? room.players : room.players.map((player) => ({ ...player, phone: '' })),
     activePlayer: room.activePlayer ?? null, results: room.results,
     completed: !!room.completed, completedAt: room.completedAt ?? null, expiresAt: room.expiresAt ?? null, locked: isLocked(room),

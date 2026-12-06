@@ -11,6 +11,7 @@
 const crypto = require('crypto');
 const { collection } = require('./db');
 const { need, notFound, forbidden, conflict } = require('./errors');
+const accounts = require('./accounts');
 
 const guid = () => crypto.randomUUID().replace(/-/g, '');
 const isGuid = (id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
@@ -47,7 +48,7 @@ const canScore = async (match, tokens) => holdsScorerKey(match, tokens) || (awai
 async function loadMatch(roomId, matchId) {
   if (!isGuid(roomId) || !isGuid(matchId)) throw notFound('This match does not exist.');
   const doc = await (await matches()).findOne({ _id: matchId, roomId });
-  if (!doc) throw notFound('This match does not exist.');
+  if (!doc || doc.deleted) throw notFound('This match does not exist.');
   return doc;
 }
 
@@ -98,8 +99,11 @@ async function create(roomId, tokens, body) {
   const room = await (await auctions()).findOne({ _id: roomId });
   if (!room) throw notFound('This auction link does not exist.');
   need(tokens.some((token) => sameSecret(token, room.hostToken)), 'Only the auction host can create matches.');
-  const count = await (await matches()).countDocuments({ roomId });
+  // Deleted matches are only hidden (they still count towards the account's usage), so they are not part of the room's own cap.
+  const everything = await (await matches()).find({ roomId }, { projection: { deleted: 1 } }).toArray();
+  const count = everything.filter((doc) => !doc.deleted).length;
   need(count < MAX_MATCHES, 'This auction already has the maximum number of matches.');
+  await accounts.checkMatchAllowance(room);
 
   const teams = [body.teamA, body.teamB].map((teamId) => (room.teams || []).find((team) => team.id === teamId));
   need(teams[0] && teams[1], 'Choose both teams.');
@@ -111,7 +115,7 @@ async function create(roomId, tokens, body) {
   };
   const overs = Number(body.overs ?? 10);
   need(Number.isInteger(overs) && overs >= 1 && overs <= 50, 'Overs per innings must be a whole number from 1 to 50.');
-  const title = text(body.title).trim().slice(0, 60) || `Match ${count + 1}`;
+  const title = text(body.title).trim().slice(0, 60) || `Match ${everything.length + 1}`;
 
   const doc = {
     _id: guid(), roomId, title, overs, createdAt: nowIso(), token: guid(), seq: 0, status: 'Upcoming',
@@ -123,13 +127,14 @@ async function create(roomId, tokens, body) {
 
 async function remove(roomId, matchId, tokens) {
   need(await isHost(roomId, tokens), 'Only the auction host can delete matches.');
-  const result = await (await matches()).deleteOne({ _id: matchId, roomId });
-  if (!result.deletedCount) throw notFound('This match does not exist.');
+  await loadMatch(roomId, matchId); // not found when it is missing or already deleted
+  // Hidden rather than erased, so the account's usage report stays complete.
+  await (await matches()).updateOne({ _id: matchId, roomId }, { $set: { deleted: true, deletedAt: nowIso() } });
 }
 
 async function list(roomId, tokens) {
   const host = await isHost(roomId, tokens);
-  const docs = await (await matches()).find({ roomId }, { projection: { 'innings.events': 0 } }).toArray();
+  const docs = (await (await matches()).find({ roomId }, { projection: { 'innings.events': 0 } }).toArray()).filter((doc) => !doc.deleted);
   const order = { Live: 0, Upcoming: 1, Finished: 2 };
   docs.sort((a, b) => (order[a.status] - order[b.status])
     || (a.status === 'Finished' ? text(b.createdAt).localeCompare(text(a.createdAt)) : text(a.createdAt).localeCompare(text(b.createdAt))));
@@ -484,7 +489,7 @@ async function standings(roomId) {
   if (!isGuid(roomId)) throw notFound('This auction link does not exist.');
   const room = await (await auctions()).findOne({ _id: roomId }, { projection: { teams: 1 } });
   if (!room) throw notFound('This auction link does not exist.');
-  const docs = await (await matches()).find({ roomId, status: 'Finished' }, { projection: { 'innings.events': 0 } }).toArray();
+  const docs = (await (await matches()).find({ roomId, status: 'Finished' }, { projection: { 'innings.events': 0 } }).toArray()).filter((doc) => !doc.deleted);
 
   const rows = new Map();
   const rowFor = (team) => {

@@ -16,3 +16,16 @@ td.wrap{white-space:normal;min-width:180px}
 .register-card{max-width:620px;margin:0 auto}
 .register-page .hero{max-width:620px;margin-left:auto;margin-right:auto}
 @media(max-width:900px){.admin-grid{grid-template-columns:1fr}}
+.usage{display:grid;gap:3px;font-size:.92rem}
+.report-controls{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.report-meta{margin-bottom:10px;color:var(--muted)}
+.report-table .num,.report-table th.num{text-align:right}
+.report-table tfoot th{border-top:2px solid #5b4d93;font-size:1rem}
+@media print{
+  body{background:#fff;color:#111}
+  .topbar,.no-print,#toast,.heading p{display:none!important}
+  .page{padding:0}
+  .panel{border:0;background:#fff;box-shadow:none}
+  .report-meta,.report-table td,.report-table th,.small,.muted{color:#111!important}
+  .report-table td,.report-table th{border-bottom:1px solid #ccc;background:#fff!important}
+}

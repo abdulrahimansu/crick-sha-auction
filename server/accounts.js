@@ -107,27 +107,117 @@ async function ownerConfigured() {
   return !!(await (await accounts()).findOne({ role: 'owner' }, { projection: { _id: 1 } }));
 }
 
-/** Creates the customer's one-and-only auction, if their account still has one available. */
-async function startAuction(accountId) {
+/**
+ * Creates an auction (bidding) or a tournament (teams bring their own players) for the customer, if their
+ * account still has one of that kind available.
+ */
+async function startAuction(accountId, kind = 'auction') {
+  const tournament = kind === 'tournament';
+  const noun = tournament ? 'tournament' : 'auction';
+  const field = tournament ? 'tournamentCredits' : 'credits';
   const account = await get(accountId);
   if (!account) throw notFound('This account no longer exists.');
   need(!account.disabled, 'This account is disabled. Please contact admin.');
-  need(account.credits > 0, 'Your account has no auction available. Please contact admin to renew.');
-  // Reserve the auction first so a double click cannot create two.
+  need((account[field] ?? 0) > 0, `Your account has no ${noun} available. Please contact admin to renew.`);
+  // Reserve it first so a double click cannot create two.
   const reserved = await (await accounts()).findOneAndUpdate(
-    { _id: account.id, credits: { $gt: 0 }, disabled: { $ne: true } },
-    { $inc: { credits: -1 } }, { returnDocument: 'after' });
-  need(!!reserved, 'Your account has no auction available. Please contact admin to renew.');
+    { _id: account.id, [field]: { $gt: 0 }, disabled: { $ne: true } },
+    { $inc: { [field]: -1 } }, { returnDocument: 'after' });
+  need(!!reserved, `Your account has no ${noun} available. Please contact admin to renew.`);
   let created;
   try {
-    created = await auctions.create(false, account.id, account.validityDays);
+    created = await auctions.create(false, account.id, account.validityDays, noun);
   } catch (error) {
-    await (await accounts()).updateOne({ _id: account.id }, { $inc: { credits: 1 } });
+    await (await accounts()).updateOne({ _id: account.id }, { $inc: { [field]: 1 } });
     throw error;
   }
   await (await accounts()).updateOne({ _id: account.id }, { $push: { auctions: created.id } });
-  await audit(account.username, 'created auction', created.id);
+  await audit(account.username, `created ${noun}`, created.id);
   return created;
+}
+
+// ---- Usage: auctions, tournaments and matches ------------------------------------------------------
+
+const isTournament = (room) => room.kind === 'tournament';
+const kindCounts = (rooms) => ({
+  auctions: rooms.filter((room) => !isTournament(room)).length,
+  tournaments: rooms.filter(isTournament).length
+});
+
+/** Matches created in the given auctions and tournaments. Deleted matches stay in the count, so they still count as used. */
+async function matchTotal(roomIds) {
+  if (!roomIds.length) return 0;
+  return (await collection('matches')).countDocuments({ roomId: { $in: roomIds } });
+}
+
+/** Throws when creating one more match would go over the account's match limit. Rooms without an account are not limited. */
+async function checkMatchAllowance(room) {
+  if (!room?.accountId) return;
+  const account = await get(room.accountId);
+  if (!account || account.matchLimit === null || account.matchLimit === undefined) return;
+  const used = await matchTotal(account.auctions || []);
+  need(used < account.matchLimit,
+    `This account has used all ${account.matchLimit} match${account.matchLimit === 1 ? '' : 'es'} it is allowed. Please contact admin to add more.`);
+}
+
+const whole = (value, label, max) => {
+  need(Number.isInteger(value) && value >= 0 && value <= max, `${label} must be a whole number from 0 to ${max}.`);
+  return value;
+};
+
+/**
+ * Sets what an organisation is allowed in total. The numbers are totals (including what it has already used);
+ * a blank match limit means unlimited. Auctions and tournaments are kept as "left to create".
+ */
+async function setLimits(id, limits) {
+  const account = await find(id);
+  need(limits && typeof limits === 'object', 'Enter the limits.');
+  const used = kindCounts(await auctions.summaries(account.auctions || []));
+  const set = {};
+  if (limits.auctions !== undefined) set.credits = Math.max(0, whole(limits.auctions, 'Auctions', 100) - used.auctions);
+  if (limits.tournaments !== undefined) set.tournamentCredits = Math.max(0, whole(limits.tournaments, 'Tournaments', 100) - used.tournaments);
+  if (limits.matches !== undefined) set.matchLimit = limits.matches === null ? null : whole(limits.matches, 'Matches', 100000);
+  need(Object.keys(set).length > 0, 'There is nothing to change.');
+  await (await accounts()).updateOne({ _id: account.id }, { $set: set });
+  const shown = (value) => (value === null || value === undefined ? 'unlimited' : value);
+  await audit('owner', 'changed limits', `${account.username}: auctions ${shown(limits.auctions)}, tournaments ${shown(limits.tournaments)}, matches ${shown(limits.matches)}`);
+  return describeOne(await find(id));
+}
+
+const validDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+
+/**
+ * What each organisation has created, for asking for payment: counts inside the chosen dates ("period") and
+ * for all time ("total"), next to what each is allowed.
+ */
+async function report(from, to) {
+  const start = validDay(from) ? `${from}T00:00:00.000Z` : null;
+  const end = validDay(to) ? `${to}T23:59:59.999Z` : null;
+  const inRange = (at) => !!at && (!start || at >= start) && (!end || at <= end);
+  const list = (await (await accounts()).find(CUSTOMER).sort({ displayName: 1 }).toArray()).map(strip);
+  const ids = [...new Set(list.flatMap((account) => account.auctions || []))];
+  const rooms = new Map((await auctions.summaries(ids)).map((room) => [room.id, room]));
+  const matchDocs = ids.length
+    ? await (await collection('matches')).find({ roomId: { $in: ids } }, { projection: { roomId: 1, createdAt: 1 } }).toArray()
+    : [];
+  const rows = list.map((account) => {
+    const own = new Set(account.auctions || []);
+    const mine = [...own].map((id) => rooms.get(id)).filter(Boolean);
+    const matches = matchDocs.filter((doc) => own.has(doc.roomId));
+    const inPeriod = mine.filter((room) => inRange(room.createdAt));
+    const used = kindCounts(mine);
+    return {
+      id: account.id, name: account.displayName, username: account.username, phone: account.phone ?? '', disabled: !!account.disabled,
+      period: { ...kindCounts(inPeriod), matches: matches.filter((doc) => inRange(doc.createdAt)).length },
+      total: { ...used, matches: matches.length },
+      limits: {
+        auctions: used.auctions + (account.credits ?? 0),
+        tournaments: used.tournaments + (account.tournamentCredits ?? 0),
+        matches: account.matchLimit ?? null
+      }
+    };
+  });
+  return { from: start ? from : null, to: end ? to : null, generatedAt: new Date().toISOString(), rows };
 }
 
 // ---- Owner (admin) operations ---------------------------------------------------------------------
@@ -136,10 +226,17 @@ async function listForAdmin() {
   const list = (await (await accounts()).find(CUSTOMER).sort({ createdAt: -1 }).toArray()).map(strip);
   const everything = await auctions.summaries([...new Set(list.flatMap((account) => account.auctions || []))]);
   const byId = new Map(everything.map((item) => [item.id, item]));
-  return list.map((account) => describe(account, (account.auctions || []).map((id) => byId.get(id)).filter(Boolean)));
+  const ids = [...byId.keys()];
+  const matchDocs = ids.length ? await (await collection('matches')).find({ roomId: { $in: ids } }, { projection: { roomId: 1 } }).toArray() : [];
+  const perRoom = new Map();
+  for (const doc of matchDocs) perRoom.set(doc.roomId, (perRoom.get(doc.roomId) || 0) + 1);
+  return list.map((account) => describe(
+    account,
+    (account.auctions || []).map((id) => byId.get(id)).filter(Boolean),
+    (account.auctions || []).reduce((sum, id) => sum + (perRoom.get(id) || 0), 0)));
 }
 
-async function create(displayName, phone, username, validityDays, credits) {
+async function create(displayName, phone, username, validityDays, credits, tournaments, matches) {
   const name = text(displayName).trim();
   need(name.length > 0 && name.length <= 80, 'Enter the customer name (up to 80 characters).');
   const contact = text(phone).trim();
@@ -155,11 +252,14 @@ async function create(displayName, phone, username, validityDays, credits) {
   const days = validityDays ?? 3;
   const allowed = credits ?? 1;
   need(Number.isInteger(days) && days >= 1 && days <= 60, 'The auction window must be between 1 and 60 days.');
-  need(Number.isInteger(allowed) && allowed >= 1 && allowed <= 20, 'Allowed auctions must be between 1 and 20.');
+  need(Number.isInteger(allowed) && allowed >= 0 && allowed <= 20, 'Allowed auctions must be between 0 and 20.');
+  const tournamentsAllowed = whole(tournaments ?? 0, 'Tournaments', 100);
+  const matchLimit = matches === null || matches === undefined ? null : whole(matches, 'Matches', 100000);
   const password = newPassword();
   const account = {
     id: guid(), role: 'customer', username: login, displayName: name, phone: contact, passwordHash: await hash(password),
-    disabled: false, credits: allowed, validityDays: days, auctions: [], createdAt: new Date().toISOString()
+    disabled: false, credits: allowed, tournamentCredits: tournamentsAllowed, matchLimit, validityDays: days, auctions: [],
+    createdAt: new Date().toISOString()
   };
   try {
     await col.insertOne(toDoc(account));
@@ -238,27 +338,34 @@ const text = (value) => (value === null || value === undefined ? '' : String(val
 
 function statusOf(account, summaries) {
   if (account.disabled) return 'Disabled';
-  if (account.credits > 0) return 'Ready';
+  if (account.credits > 0 || account.tournamentCredits > 0) return 'Ready';
   return summaries.some((item) => !item.locked) ? 'In progress' : 'Expired';
 }
 
 /** Account details for the customer dashboard and the admin list (includes host tokens for the account's own auctions). */
-function describe(account, summaries) {
+function describe(account, summaries, matches = 0) {
+  const used = kindCounts(summaries);
+  const tournamentCredits = account.tournamentCredits ?? 0;
   return {
     id: account.id, username: account.username, displayName: account.displayName, phone: account.phone,
-    credits: account.credits, validityDays: account.validityDays, disabled: !!account.disabled, createdAt: account.createdAt,
-    status: statusOf(account, summaries),
+    credits: account.credits, tournamentCredits, validityDays: account.validityDays, disabled: !!account.disabled, createdAt: account.createdAt,
+    status: statusOf({ ...account, tournamentCredits }, summaries),
     canCreate: !account.disabled && account.credits > 0,
+    canCreateTournament: !account.disabled && tournamentCredits > 0,
+    // What the organisation has used and what it is allowed in total (null = no limit).
+    usage: { auctions: used.auctions, tournaments: used.tournaments, matches },
+    limits: { auctions: used.auctions + account.credits, tournaments: used.tournaments + tournamentCredits, matches: account.matchLimit ?? null },
     auctions: summaries
   };
 }
 
 async function describeOne(account) {
-  return describe(account, await auctions.summaries(account.auctions || []));
+  const ids = account.auctions || [];
+  return describe(account, await auctions.summaries(ids), await matchTotal(ids));
 }
 
 module.exports = {
   authenticate, authenticateOwner, ownerConfigured, get, startAuction, listForAdmin, create, renew, setDisabled, resetPassword, remove,
-  reopenAuction,
+  reopenAuction, setLimits, report, checkMatchAllowance,
   recentAudit, audit, describeOne
 };

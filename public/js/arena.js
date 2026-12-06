@@ -86,6 +86,7 @@ function squadActions(p, team) {
   const parts = [];
   if (canCaptain() && !p.icon) parts.push(team.captain === p.id ? btn('Remove captain','clearCaptain','tiny',p.id) : btn('Make captain','makeCaptain','tiny',p.id));
   if (host() && p.assigned) parts.push(btn('Remove icon','resetPlayer','tiny rose',p.id));
+  if (host() && state.kind === 'tournament') parts.push(btn('Remove','removePlayer','tiny rose',p.id));
   return parts.length ? `<div class="row-actions">${parts.join('')}</div>` : '';
 }
 const spent = (team) => roster(team).reduce((sum, player) => sum + player.soldFor, 0);
@@ -118,11 +119,11 @@ async function request(url, { method='GET', body, secret=token }={}) {
   return result;
 }
 
-async function create(demo) {
+async function create(demo, kind = 'auction') {
   if (busy) return;
   busy = true;
   try {
-    const result = await request('/api/auctions?demo=' + demo, { method:'POST', secret:null });
+    const result = await request('/api/auctions?demo=' + demo + (kind === 'tournament' ? '&kind=tournament' : ''), { method:'POST', secret:null });
     localStorage.setItem(keyName, JSON.stringify({ id: result.id, token: result.token }));
     localStorage.setItem(roomKey(result.id), result.token);
     location.href = `/?room=${result.id}&manage=1${demo ? '' : '&settings=1'}`;
@@ -222,16 +223,20 @@ function auctionNote(auction) {
   return auction.expiresAt ? `Open until ${new Date(auction.expiresAt).toLocaleString()}` : 'Open';
 }
 
+const plural = (n, word) => `${n || 0} ${word}${n === 1 ? '' : 's'}`;
 function accountSection(me) {
   const acct = me.account;
   const rows = acct.auctions.length
-    ? `<div class="queue">${acct.auctions.map(auction => `<div class="queue-line"><div class="grow"><strong>${esc(auction.name || 'Auction')}</strong><small>${esc(auctionNote(auction))}</small></div>${auction.locked ? badge(auction.completed ? 'Finished' : 'Expired', 'Held') : badge('Live', 'live')}${btn(auction.locked ? 'View' : 'Open', 'openAuction', 'tiny primary', auction.id)}</div>`).join('')}</div>`
-    : empty('You have not created an auction yet.');
-  const expired = !acct.canCreate;
+    ? `<div class="queue">${acct.auctions.map(auction => `<div class="queue-line"><div class="grow"><strong>${esc(auction.name || (auction.kind === 'tournament' ? 'Tournament' : 'Auction'))}</strong><small>${esc(auctionNote(auction))}</small></div>${badge(auction.kind === 'tournament' ? 'Tournament' : 'Auction')}${auction.locked ? badge(auction.completed ? 'Finished' : 'Expired', 'Held') : badge('Live', 'live')}${btn(auction.locked ? 'View' : 'Open', 'openAuction', 'tiny primary', auction.id)}</div>`).join('')}</div>`
+    : empty('You have not created an auction or tournament yet.');
+  const expired = !acct.canCreate && !acct.canCreateTournament;
   const notice = expired
     ? `<p class="muted">${acct.auctions.length ? 'Your auction is complete and creating a new auction is disabled.' : 'Creating an auction is not available on this account.'} Please contact admin to renew your account. You can still view and download everything from your past auctions.</p><div class="actions">${contactAdmin(me, `Hello, my account "${acct.username}" has expired. I would like to run a new auction.`)}</div>`
-    : `<p class="muted">Your account can create ${acct.credits} auction${acct.credits === 1 ? '' : 's'}. Each auction stays open for ${acct.validityDays} days, or until you press <strong>Finish auction</strong>. After that, the account expires until the admin renews it.</p><div class="actions">${btn('Create tournament','new','primary')}</div>`;
-  return `<div class="stack">${panel(`Welcome, ${esc(acct.displayName)}`, notice, badge(acct.status, acct.canCreate ? 'live' : 'Held'))}${panel('Your auctions', rows)}</div>`;
+    : `<p class="muted">Your account can create ${plural(acct.credits, 'auction')} and ${plural(acct.tournamentCredits, 'tournament')}. Each stays open for ${acct.validityDays} days, or until you finish it. <strong>New auction</strong> runs live player bidding. <strong>New tournament</strong> is for your own teams and players and the Score Board.</p><div class="actions">${btn('New auction','new','primary','',!(acct.credits > 0))}${btn('New tournament','newTournament','primary','',!(acct.tournamentCredits > 0))}</div>`;
+  const u = acct.usage || {}, lim = acct.limits || {};
+  const matchLeft = lim.matches == null ? 'unlimited' : `${u.matches || 0} of ${lim.matches} used`;
+  const usage = `<p class="muted small">Auctions ${u.auctions || 0} of ${lim.auctions ?? 0} used · Tournaments ${u.tournaments || 0} of ${lim.tournaments ?? 0} used · Matches ${matchLeft}</p>`;
+  return `<div class="stack">${panel(`Welcome, ${esc(acct.displayName)}`, notice + usage, badge(acct.status, acct.canCreate || acct.canCreateTournament ? 'live' : 'Held'))}${panel('Your auctions and tournaments', rows)}</div>`;
 }
 
 async function landing() {
@@ -275,7 +280,8 @@ function openAuction(auctionId) {
 
 function header() {
   $('page-name').textContent = page;
-  const nav = host() ? sections : sections.filter(([,name]) => ['Live Auction','Teams','Results','Score Board'].includes(name));
+  const available = state.kind === 'tournament' ? sections.filter(([,name]) => ['Teams','Score Board','Settings'].includes(name)) : sections;
+  const nav = host() ? available : available.filter(([,name]) => ['Live Auction','Teams','Results','Score Board'].includes(name));
   $('nav').innerHTML = nav.map(([symbol,name]) => `<button class="nav-btn ${page === name ? 'active' : ''}" type="button" data-page="${name}" ${page === name ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${symbol}</span>${name}</button>`).join('');
   $('side-bottom').innerHTML = host() ? btn('My account','home','subtle') : state.role === 'host' ? btn('My account','home','subtle') : esc(teamFor(state.teamId)?.name || 'Spectator view');
   $('top-actions').innerHTML = host()
@@ -287,7 +293,7 @@ function header() {
 function hero() {
   const s=state.settings;
   const eventDate = s.date ? new Date(s.date + 'Z').toLocaleString([], {dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}) : '';
-  return `<section class="hero"><div><p class="eyebrow">${esc([s.sport, 'Player auction'].filter(Boolean).join(' · '))}</p><div class="hero-brand">${s.logo ? `<img class="hero-logo" alt="Tournament logo" src="${esc(s.logo)}">` : ''}<h1>${esc(s.name)}</h1></div><p>${esc([s.presenter && 'Presented by ' + s.presenter, eventDate, s.place].filter(Boolean).join(' · '))}</p></div></section>`;
+  return `<section class="hero"><div><p class="eyebrow">${esc([s.sport, state.kind === 'tournament' ? 'Tournament' : 'Player auction'].filter(Boolean).join(' · '))}</p><div class="hero-brand">${s.logo ? `<img class="hero-logo" alt="Tournament logo" src="${esc(s.logo)}">` : ''}<h1>${esc(s.name)}</h1></div><p>${esc([s.presenter && 'Presented by ' + s.presenter, eventDate, s.place].filter(Boolean).join(' · '))}</p></div></section>`;
 }
 
 function auctionBanner() {
@@ -527,20 +533,24 @@ const topBuy = (team) => roster(team).reduce((best, p) => p.soldFor > 0 && (!bes
 function teams() {
   const s = state.settings;
   const sold = state.players.filter(p => p.status === 'Sold' && p.soldTo);
-  const summary = state.teams.length ? `<section class="panel table-wrap team-summary"><table><thead><tr><th>Team</th><th>Players</th><th>Icons</th><th>Spent</th><th>Left</th><th>Top buy</th><th></th></tr></thead><tbody>${state.teams.map(team => {
+  const tour = state.kind === 'tournament';
+  const summary = state.teams.length ? `<section class="panel table-wrap team-summary"><table><thead><tr><th>Team</th><th>Players</th>${tour ? '' : '<th>Icons</th><th>Spent</th><th>Left</th><th>Top buy</th>'}<th></th></tr></thead><tbody>${state.teams.map(team => {
     const squad = roster(team), best = topBuy(team);
-    return `<tr><td><div class="team-title">${teamMark(team)}<strong>${esc(team.name)}</strong></div></td><td>${squad.length}/${s.rosterSize}</td><td>${squad.filter(p=>p.icon).length}/${s.iconLimit}</td><td>${money(spent(team))}</td><td>${money(s.budget-spent(team))}</td><td>${best ? `${esc(best.name)} · ${money(best.soldFor)}` : '—'}</td><td>${btn('Squad poster','squadPoster','tiny',team.id,!squad.length)}</td></tr>`;
+    return `<tr><td><div class="team-title">${teamMark(team)}<strong>${esc(team.name)}</strong></div></td><td>${tour ? squad.length : `${squad.length}/${s.rosterSize}`}</td>${tour ? '' : `<td>${squad.filter(p=>p.icon).length}/${s.iconLimit}</td><td>${money(spent(team))}</td><td>${money(s.budget-spent(team))}</td><td>${best ? `${esc(best.name)} · ${money(best.soldFor)}` : '—'}</td>`}<td>${btn('Squad poster','squadPoster','tiny',team.id,!squad.length)}</td></tr>`;
   }).join('')}</tbody></table></section>` : '';
-  const actions = `<div class="actions">${sold.length ? btn('Download Excel','exportTeamsXlsx','subtle') + btn('Download PDF','exportTeamsPdf','subtle') + btn('Download CSV','exportTeams','subtle') : ''}${host() ? btn('Copy player registration link','copyRegister','subtle') + btn('Add team with players','addSquad','subtle') + btn('Add team','addTeam','primary') : ''}</div>`;
-  return heading('Teams',`${state.teams.length}/${s.teamCount} registered · ${money(s.budget)} per team · ${sold.length} players sold`, actions) + summary +
+  const hostActions = !host() ? '' : tour
+    ? btn('Add team with players','addSquad','primary') + btn('Add team','addTeam','subtle')
+    : btn('Copy player registration link','copyRegister','subtle') + btn('Add team with players','addSquad','subtle') + btn('Add team','addTeam','primary');
+  const actions = `<div class="actions">${sold.length ? btn('Download Excel','exportTeamsXlsx','subtle') + btn('Download PDF','exportTeamsPdf','subtle') + btn('Download CSV','exportTeams','subtle') : ''}${hostActions}</div>`;
+  return heading('Teams', tour ? `${state.teams.length} team${state.teams.length === 1 ? '' : 's'} · ${sold.length} players` : `${state.teams.length}/${s.teamCount} registered · ${money(s.budget)} per team · ${sold.length} players sold`, actions) + summary +
     `<div class="squads">${state.teams.map(team => {
       const squad = squadOf(team);
       const used = spent(team);
       return `<article class="panel squad-card" style="--team:${esc(team.color)}">
-        <div class="squad-head">${teamMark(team)}<div class="grow"><h2>${esc(team.name)}</h2><p class="muted small">${squad.length}/${s.rosterSize} players · ${squad.filter(p=>p.icon).length}/${s.iconLimit} icons</p></div><div class="squad-left"><strong>${money(s.budget-used)}</strong><small>left</small></div></div>
-        <div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/s.budget*100)}"><span style="width:${Math.min(100,used/s.budget*100)}%"></span></div>
+        <div class="squad-head">${teamMark(team)}<div class="grow"><h2>${esc(team.name)}</h2><p class="muted small">${tour ? `${squad.length} players` : `${squad.length}/${s.rosterSize} players · ${squad.filter(p=>p.icon).length}/${s.iconLimit} icons`}</p></div>${tour ? '' : `<div class="squad-left"><strong>${money(s.budget-used)}</strong><small>left</small></div>`}</div>
+        ${tour ? '' : `<div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/s.budget*100)}"><span style="width:${Math.min(100,used/s.budget*100)}%"></span></div>`}
         <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${rolePill(p, team)}</strong><small>${esc(styles(p))}</small></div><span class="price">${p.assigned ? 'Icon' : p.soldFor > 0 ? money(p.soldFor) : ''}</span>${squadActions(p, team)}</div>`).join('') : empty('No players acquired yet.')}</div>
-        <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${host()?`${btn('Set icon','setIcon','tiny primary',team.id,!canSetIcon(team))}${btn('Edit','editTeam','tiny',team.id)}${btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!!squad.length)}`:''}</div></article>`;
+        <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${host()?`${tour ? '' : btn('Set icon','setIcon','tiny primary',team.id,!canSetIcon(team))}${btn('Edit','editTeam','tiny',team.id)}${tour ? '' : btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!tour && !!squad.length)}`:''}</div></article>`;
     }).join('') || empty('No teams registered.')}</div>`;
 }
 
@@ -579,7 +589,7 @@ async function loadMatches() {
 function matchCard(m) {
   const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
   const actions = isHostRole()
-    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${btn('Copy overlay link','copyOverlay','tiny',m.id)}${btn('Delete','deleteMatch','tiny rose',m.id)}`
+    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id)}${btn('Delete','deleteMatch','tiny rose',m.id)}`
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
   return `<article class="panel match-card"><div class="panel-body">
     <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
@@ -625,7 +635,7 @@ function imageField(label,name,prev) {
 function settings() {
   const s = state.settings;
   const numberField = (label,name,min,max) => field(label,name,s[name],'number',{required:true,min,max});
-  return heading('Tournament Settings','Set the branding, roster limits, and auction rules.')+
+  return heading('Tournament Settings', state.kind === 'tournament' ? 'Set the tournament branding and team limits.' : 'Set the branding, roster limits, and auction rules.')+
     `<form id="settings-form" class="settings-form">
     ${panel('Tournament details',
       field('Tournament name','name',s.name,'text',{required:true})+field('Game or sport','sport',s.sport)+
@@ -633,11 +643,14 @@ function settings() {
       field('Event date and time (venue local time)','date',s.date,'datetime-local')+
       field('Currency or points label','currency',s.currency,'text',{required:true})+
       imageField('Tournament logo','logo',s.logo)+(s.logo?`<img class="logo-preview" alt="Current tournament logo" src="${esc(s.logo)}">`:''))}
-    ${panel('Teams & players', numberField('Number of teams','teamCount',1,64)+
+    ${state.kind === 'tournament'
+      ? panel('Teams & players', numberField('Number of teams','teamCount',1,64)+numberField('Max players per team','rosterSize',1,500))
+        + ['playerCount','iconCount','iconLimit','budget','basePrice','iconBasePrice','increment'].map(name => `<input type="hidden" name="${name}" value="${esc(s[name])}">`).join('')
+      : `${panel('Teams & players', numberField('Number of teams','teamCount',1,64)+
       numberField('Player pool limit','playerCount',1,500)+numberField('Icon players in pool','iconCount',0,500)+
       numberField('Max players per team','rosterSize',1,500)+numberField('Max icon players per team','iconLimit',0,500))}
     ${panel('Auction pricing', numberField('Budget per team','budget',1,1e9)+numberField('Player base price','basePrice',1,1e9)+
-      numberField('Icon player base price','iconBasePrice',1,1e9)+numberField('Minimum bid increment','increment',1,1e9))}
+      numberField('Icon player base price','iconBasePrice',1,1e9)+numberField('Minimum bid increment','increment',1,1e9))}`}
     <button class="btn primary">Save settings</button></form>`;
 }
 
@@ -646,6 +659,8 @@ function render() {
   updatePending = false;
   content.setAttribute('aria-busy','false');
   if (!host() && ['Player Pool','Settings'].includes(page)) page = 'Live Auction';
+  // A tournament has no bidding, so it opens on its teams.
+  if (state.kind === 'tournament' && ['Live Auction','Display','Player Pool','Results'].includes(page)) page = 'Teams';
   header();
   const celebrationOn = celebrating();
   const staged = celebrationOn || stageActive();
@@ -944,6 +959,7 @@ function confirmAction(action, target, title, info) {
 const handlers = {
   home:()=>location.href='/?new=1',
   new:()=>create(false),
+  newTournament:()=>create(false,'tournament'),
   demo:()=>create(true),
   logout:signOut,
   amountUp:()=>stepBid(state.settings.increment),
@@ -974,7 +990,8 @@ const handlers = {
   openMatch:target=>{ const m = matchList?.find(x => x.id === target); if (m) window.open(scoreLink(m, isHostRole()), '_blank', 'noopener'); },
   copyScorer:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, true)); },
   copyLive:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, false)); },
-  copyOverlay:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, false) + '&overlay=1'); },
+  openThemes:target=>{ const m = matchList?.find(x => x.id === target); if (m) window.open(scoreLink(m, false) + '&themes=1', '_blank', 'noopener'); },
+  copyThemes:target=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, false) + '&themes=1'); },
   deleteMatch:async target=>{
     const m = matchList?.find(x => x.id === target);
     if (!m || !confirm(`Delete "${m.title}"? Its score and scorer link will be removed.`)) return;
@@ -986,6 +1003,7 @@ const handlers = {
   unsold:target=>confirmAction('unsold',target,'Mark player unsold','Close this lot without a sale? You can reopen it later.'),
   removePlayer:target=>{
     const p = playerFor(target);
+    if (state.kind === 'tournament') { confirmAction('deletePlayer',target,'Remove player',`Remove ${p.name} from ${teamFor(p.soldTo)?.name || 'the team'}?`); return; }
     const sale = p.status === 'Sold' ? ` ${p.name} was sold to ${teamFor(p.soldTo)?.name} for ${money(p.soldFor)}. Deleting removes that sale and gives the team its budget and place back.` : '';
     confirmAction('deletePlayer',target,'Delete player',`Delete ${p.name} from the pool? This cannot be undone.${sale}`);
   },
@@ -994,7 +1012,7 @@ const handlers = {
     const sale = p.status === 'Sold' ? ` The sale to ${teamFor(p.soldTo)?.name} for ${money(p.soldFor)} will be cancelled and the team gets its budget and place back.` : '';
     confirmAction('resetPlayer',target,'Make player unbid',`Return ${p.name} to the pool as an available, unbid player?${sale} Bids and the result for this player are cleared.`);
   },
-  removeTeam:target=>confirmAction('deleteTeam',target,'Remove team',`Remove ${teamFor(target).name} and revoke its bidding link?`),
+  removeTeam:target=>confirmAction('deleteTeam',target,'Remove team',state.kind === 'tournament' ? `Remove ${teamFor(target).name} and all ${roster(teamFor(target)).length} of its players?` : `Remove ${teamFor(target).name} and revoke its bidding link?`),
   export:exportCsv,
   exportTeams,
   exportTeamsXlsx,
