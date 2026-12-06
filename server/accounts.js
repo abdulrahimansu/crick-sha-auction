@@ -9,6 +9,7 @@ const { promisify } = require('util');
 const { collection, config } = require('./db');
 const { need, notFound, HttpError } = require('./errors');
 const auctions = require('./auctions');
+const { featuresOf, validateFeatures, requireFeature } = require('./features');
 
 const pbkdf2 = promisify(crypto.pbkdf2);
 const ITERATIONS = 120_000;
@@ -118,10 +119,13 @@ async function startAuction(accountId, kind = 'auction') {
   const account = await get(accountId);
   if (!account) throw notFound('This account no longer exists.');
   need(!account.disabled, 'This account is disabled. Please contact admin.');
+  const features = featuresOf(account);
+  const allowed = tournament ? ['scorecard', 'registration'] : ['auction'];
+  if (!allowed.some(key => features[key])) requireFeature(features, allowed[0]);
   need((account[field] ?? 0) > 0, `Your account has no ${noun} available. Please contact admin to renew.`);
   // Reserve it first so a double click cannot create two.
   const reserved = await (await accounts()).findOneAndUpdate(
-    { _id: account.id, [field]: { $gt: 0 }, disabled: { $ne: true } },
+    { _id: account.id, [field]: { $gt: 0 }, disabled: { $ne: true }, $or: allowed.map(key => ({ ['features.' + key]: { $ne: false } })) },
     { $inc: { [field]: -1 } }, { returnDocument: 'after' });
   need(!!reserved, `Your account has no ${noun} available. Please contact admin to renew.`);
   let created;
@@ -174,13 +178,14 @@ async function setLimits(id, limits) {
   need(limits && typeof limits === 'object', 'Enter the limits.');
   const used = kindCounts(await auctions.summaries(account.auctions || []));
   const set = {};
+  if (limits.features !== undefined) set.features = validateFeatures(limits.features);
   if (limits.auctions !== undefined) set.credits = Math.max(0, whole(limits.auctions, 'Auctions', 100) - used.auctions);
   if (limits.tournaments !== undefined) set.tournamentCredits = Math.max(0, whole(limits.tournaments, 'Tournaments', 100) - used.tournaments);
   if (limits.matches !== undefined) set.matchLimit = limits.matches === null ? null : whole(limits.matches, 'Matches', 100000);
   need(Object.keys(set).length > 0, 'There is nothing to change.');
   await (await accounts()).updateOne({ _id: account.id }, { $set: set });
   const shown = (value) => (value === null || value === undefined ? 'unlimited' : value);
-  await audit('owner', 'changed limits', `${account.username}: auctions ${shown(limits.auctions)}, tournaments ${shown(limits.tournaments)}, matches ${shown(limits.matches)}`);
+  await audit('owner', 'changed limits', `${account.username}: auctions ${shown(limits.auctions)}, tournaments ${shown(limits.tournaments)}, matches ${shown(limits.matches)}${set.features ? `; features ${Object.keys(set.features).filter(key => set.features[key]).join(', ') || 'none'}` : ''}`);
   return describeOne(await find(id));
 }
 
@@ -236,7 +241,7 @@ async function listForAdmin() {
     (account.auctions || []).reduce((sum, id) => sum + (perRoom.get(id) || 0), 0)));
 }
 
-async function create(displayName, phone, username, validityDays, credits, tournaments, matches) {
+async function create(displayName, phone, username, validityDays, credits, tournaments, matches, features) {
   const name = text(displayName).trim();
   need(name.length > 0 && name.length <= 80, 'Enter the customer name (up to 80 characters).');
   const contact = text(phone).trim();
@@ -258,7 +263,7 @@ async function create(displayName, phone, username, validityDays, credits, tourn
   const password = newPassword();
   const account = {
     id: guid(), role: 'customer', username: login, displayName: name, phone: contact, passwordHash: await hash(password),
-    disabled: false, credits: allowed, tournamentCredits: tournamentsAllowed, matchLimit, validityDays: days, auctions: [],
+    disabled: false, features: features === undefined ? featuresOf() : validateFeatures(features), credits: allowed, tournamentCredits: tournamentsAllowed, matchLimit, validityDays: days, auctions: [],
     createdAt: new Date().toISOString()
   };
   try {
@@ -346,12 +351,14 @@ function statusOf(account, summaries) {
 function describe(account, summaries, matches = 0) {
   const used = kindCounts(summaries);
   const tournamentCredits = account.tournamentCredits ?? 0;
+  const features = featuresOf(account);
   return {
     id: account.id, username: account.username, displayName: account.displayName, phone: account.phone,
     credits: account.credits, tournamentCredits, validityDays: account.validityDays, disabled: !!account.disabled, createdAt: account.createdAt,
     status: statusOf({ ...account, tournamentCredits }, summaries),
-    canCreate: !account.disabled && account.credits > 0,
-    canCreateTournament: !account.disabled && tournamentCredits > 0,
+    features,
+    canCreate: !account.disabled && features.auction && account.credits > 0,
+    canCreateTournament: !account.disabled && (features.scorecard || features.registration) && tournamentCredits > 0,
     // What the organisation has used and what it is allowed in total (null = no limit).
     usage: { auctions: used.auctions, tournaments: used.tournaments, matches },
     limits: { auctions: used.auctions + account.credits, tournaments: used.tournaments + tournamentCredits, matches: account.matchLimit ?? null },

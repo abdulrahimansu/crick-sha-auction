@@ -69,12 +69,27 @@ function auctionLines(account) {
 const kindLabel = (auction) => auction.kind === 'tournament' ? 'Tournament' : 'Auction';
 const cap = (value) => value === null || value === undefined ? 'unlimited' : value;
 
+const featureLabels = {
+  auction: 'Auction',
+  scorecard: 'Score Card',
+  youtube: 'YouTube Score',
+  registration: 'Player Registration'
+};
+
+function featureFields(features) {
+  return `<fieldset class="wide feature-options"><legend>Enabled features</legend>
+    ${Object.entries(featureLabels).map(([key, label]) =>
+      `<label><input type="checkbox" name="feature-${key}" ${features?.[key] !== false ? 'checked' : ''}> ${label}</label>`).join('')}
+    <p class="small muted">YouTube Score uses live match scores, so enable Score Card as well to use the overlays.</p>
+  </fieldset>`;
+}
+
 function usageCell(account) {
   const u = account.usage, l = account.limits;
   return `<div class="usage"><div><strong>${u.auctions}</strong> / ${l.auctions} <span class="muted small">auctions</span></div>
     <div><strong>${u.tournaments}</strong> / ${l.tournaments} <span class="muted small">tournaments</span></div>
     <div><strong>${u.matches}</strong> / ${cap(l.matches)} <span class="muted small">matches</span></div>
-    <div class="small muted">${account.validityDays}-day window</div></div>`;
+    <div class="small muted">${account.validityDays}-day window</div><div class="small muted">${Object.keys(featureLabels).filter(key => account.features?.[key] !== false).map(key => featureLabels[key]).join(', ') || 'No features enabled'}</div></div>`;
 }
 
 function accountRows() {
@@ -85,7 +100,7 @@ function accountRows() {
     <td class="wrap">${usageCell(account)}</td>
     <td class="wrap">${auctionLines(account)}</td>
     <td><div class="row-actions">
-      ${btn('Edit limits', 'limits', 'tiny green', account.id)}
+      ${btn('Edit features &amp; limits', 'limits', 'tiny green', account.id)}
       ${btn(account.disabled ? 'Enable' : 'Disable', account.disabled ? 'enable' : 'disable', 'tiny', account.id)}
       ${btn('Reset password', 'reset', 'tiny', account.id)}
       ${account.auctions.length ? '' : btn('Delete', 'delete', 'tiny rose', account.id)}
@@ -108,6 +123,7 @@ function showDashboard() {
         <label class="control">Auctions allowed<input name="credits" type="number" min="0" max="20" value="1" required></label>
         <label class="control">Tournaments allowed<input name="tournaments" type="number" min="0" max="100" value="0" required></label>
         <label class="control wide">Matches allowed in total<input name="matches" type="number" min="0" max="100000" placeholder="Blank = unlimited"></label>
+        ${featureFields()}
         <div class="wide"><button class="btn primary">Create account</button></div>
       </form>`)}
       ${panel('Recent activity', audit.length ? `<ul class="audit">${audit.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : '<p class="empty">No activity yet.</p>')}
@@ -298,14 +314,15 @@ const handlers = {
     const account = find(id);
     if (!account) return;
     const u = account.usage, l = account.limits;
-    dialog.innerHTML = `<header class="panel-head"><h2>Limits for ${esc(account.displayName)}</h2>${btn('Close', 'close', 'tiny')}</header>
+    dialog.innerHTML = `<header class="panel-head"><h2>Features and limits for ${esc(account.displayName)}</h2>${btn('Close', 'close', 'tiny')}</header>
       <div class="dialog-content"><form id="limits-form" class="form-grid" data-id="${esc(account.id)}">
         <p class="wide muted small">Enter the total each account is allowed, including what it has already used. Used so far: ${u.auctions} auctions, ${u.tournaments} tournaments, ${u.matches} matches.</p>
         <label class="control">Auctions allowed (used ${u.auctions})<input name="auctions" type="number" min="0" max="100" value="${esc(l.auctions)}" required></label>
         <label class="control">Tournaments allowed (used ${u.tournaments})<input name="tournaments" type="number" min="0" max="100" value="${esc(l.tournaments)}" required></label>
         <label class="control wide">Matches allowed in total (used ${u.matches})<input name="matches" type="number" min="0" max="100000" value="${esc(l.matches ?? '')}" placeholder="Blank = unlimited"></label>
+        ${featureFields(account.features)}
       </form></div>
-      <footer class="dialog-foot">${btn('Cancel', 'close')}<button class="btn primary" form="limits-form">Save limits</button></footer>`;
+      <footer class="dialog-foot">${btn('Cancel', 'close')}<button class="btn primary" form="limits-form">Save changes</button></footer>`;
     dialog.showModal();
   },
   reopenAuction: (id) => {
@@ -352,14 +369,15 @@ document.addEventListener('submit', async (event) => {
   if (!['login-form', 'create-form', 'limits-form', 'report-form'].includes(form.id)) return;
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
+  const features = Object.fromEntries(Object.keys(featureLabels).map(key => [key, data['feature-' + key] === 'on']));
   if (form.id === 'report-form') {
     reportRange.from = data.from || ''; reportRange.to = data.to || '';
     await loadReport(reportRange.from, reportRange.to);
   } else if (form.id === 'limits-form') {
     const done = await act(() => request(`/api/admin/accounts/${form.dataset.id}/limits`, {
       method: 'POST',
-      body: { auctions: Number(data.auctions), tournaments: Number(data.tournaments), matches: data.matches === '' ? null : Number(data.matches) }
-    }), 'Limits saved.');
+      body: { auctions: Number(data.auctions), tournaments: Number(data.tournaments), matches: data.matches === '' ? null : Number(data.matches), features }
+    }), 'Features and limits saved.');
     if (done) dialog.close();
   } else if (form.id === 'login-form') {
     try {
@@ -372,7 +390,7 @@ document.addEventListener('submit', async (event) => {
       body: {
         displayName: data.displayName, phone: data.phone, username: data.username,
         validityDays: Number(data.validityDays), credits: Number(data.credits), tournaments: Number(data.tournaments),
-        matches: data.matches === '' ? null : Number(data.matches)
+        matches: data.matches === '' ? null : Number(data.matches), features
       }
     }));
     if (result) credentials('Account created', result, true);

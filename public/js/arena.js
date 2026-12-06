@@ -115,7 +115,11 @@ async function request(url, { method='GET', body, secret=token }={}) {
   const response = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
   if (response.status === 204) return null;
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || (result.errors && Object.values(result.errors).flat()[0]) || 'The server could not complete the request.');
+  if (!response.ok) {
+    const error = new Error(result.error || (result.errors && Object.values(result.errors).flat()[0]) || 'The server could not complete the request.');
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 
@@ -168,14 +172,21 @@ async function refresh() {
   try {
     // The time window can end without a revision change, so re-read in full once it has passed.
     const windowEnded = state?.expiresAt && !state.locked && Date.now() > new Date(state.expiresAt).getTime();
-    const since = state && !windowEnded ? '?since=' + state.revision : '';
+    const since = state && !windowEnded ? '?since=' + state.revision + '&features=' + encodeURIComponent(state.featureVersion ?? '') : '';
     const next = await request('/api/auctions/' + id + since);
-    if (next && (!state || next.revision !== state.revision || next.role !== state.role || next.locked !== state.locked)) applyState(next);
+    if (next && (!state || next.revision !== state.revision || next.role !== state.role || next.locked !== state.locked || next.featureVersion !== state.featureVersion)) applyState(next);
     else if (updatePending && !editing && !dialog.open && !content.contains(document.activeElement)) {
       updatePending = false;
       render();
     }
   } catch (error) {
+    if (error.status === 403) {
+      state = null;
+      if (dialog.open) dialog.close();
+      $('nav').innerHTML = '';
+      $('top-actions').innerHTML = '';
+      document.body.classList.remove('stage-on');
+    }
     if (!state) {
       content.setAttribute('aria-busy', 'false');
       content.innerHTML = panel('Auction unavailable', empty(error.message) + btn('Return to workspace','home'));
@@ -226,13 +237,14 @@ function auctionNote(auction) {
 const plural = (n, word) => `${n || 0} ${word}${n === 1 ? '' : 's'}`;
 function accountSection(me) {
   const acct = me.account;
-  const rows = acct.auctions.length
-    ? `<div class="queue">${acct.auctions.map(auction => `<div class="queue-line"><div class="grow"><strong>${esc(auction.name || (auction.kind === 'tournament' ? 'Tournament' : 'Auction'))}</strong><small>${esc(auctionNote(auction))}</small></div>${badge(auction.kind === 'tournament' ? 'Tournament' : 'Auction')}${auction.locked ? badge(auction.completed ? 'Finished' : 'Expired', 'Held') : badge('Live', 'live')}${btn(auction.locked ? 'View' : 'Open', 'openAuction', 'tiny primary', auction.id)}</div>`).join('')}</div>`
+  const accessibleRooms = acct.auctions.filter(auction => auction.kind === 'tournament' || acct.features?.auction !== false);
+  const rows = accessibleRooms.length
+    ? `<div class="queue">${accessibleRooms.map(auction => `<div class="queue-line"><div class="grow"><strong>${esc(auction.name || (auction.kind === 'tournament' ? 'Tournament' : 'Auction'))}</strong><small>${esc(auctionNote(auction))}</small></div>${badge(auction.kind === 'tournament' ? 'Tournament' : 'Auction')}${auction.locked ? badge(auction.completed ? 'Finished' : 'Expired', 'Held') : badge('Live', 'live')}${btn(auction.locked ? 'View' : 'Open', 'openAuction', 'tiny primary', auction.id)}</div>`).join('')}</div>`
     : empty('You have not created an auction or tournament yet.');
   const expired = !acct.canCreate && !acct.canCreateTournament;
   const notice = expired
-    ? `<p class="muted">${acct.auctions.length ? 'Your auction is complete and creating a new auction is disabled.' : 'Creating an auction is not available on this account.'} Please contact admin to renew your account. You can still view and download everything from your past auctions.</p><div class="actions">${contactAdmin(me, `Hello, my account "${acct.username}" has expired. I would like to run a new auction.`)}</div>`
-    : `<p class="muted">Your account can create ${plural(acct.credits, 'auction')} and ${plural(acct.tournamentCredits, 'tournament')}. Each stays open for ${acct.validityDays} days, or until you finish it. <strong>New auction</strong> runs live player bidding. <strong>New tournament</strong> is for your own teams and players and the Score Board.</p><div class="actions">${btn('New auction','new','primary','',!(acct.credits > 0))}${btn('New tournament','newTournament','primary','',!(acct.tournamentCredits > 0))}</div>`;
+    ? `<p class="muted">${acct.auctions.length ? 'Creating another auction or tournament is unavailable.' : 'Creating an auction or tournament is unavailable.'} Contact admin to review your features and limits.</p><div class="actions">${contactAdmin(me, `Hello, my account "${acct.username}" has expired. I would like to run a new auction.`)}</div>`
+    : `<p class="muted">Your account can create ${plural(acct.credits, 'auction')} and ${plural(acct.tournamentCredits, 'tournament')}. Each stays open for ${acct.validityDays} days, or until you finish it. <strong>New auction</strong> runs live player bidding. <strong>New tournament</strong> is for your own teams, player registration, and scoring when enabled.</p><div class="actions">${btn('New auction','new','primary','',!acct.canCreate)}${btn('New tournament','newTournament','primary','',!acct.canCreateTournament)}</div>`;
   const u = acct.usage || {}, lim = acct.limits || {};
   const matchLeft = lim.matches == null ? 'unlimited' : `${u.matches || 0} of ${lim.matches} used`;
   const usage = `<p class="muted small">Auctions ${u.auctions || 0} of ${lim.auctions ?? 0} used · Tournaments ${u.tournaments || 0} of ${lim.tournaments ?? 0} used · Matches ${matchLeft}</p>`;
@@ -280,7 +292,7 @@ function openAuction(auctionId) {
 
 function header() {
   $('page-name').textContent = page;
-  const available = state.kind === 'tournament' ? sections.filter(([,name]) => ['Teams','Score Board','Settings'].includes(name)) : sections;
+  const available = (state.kind === 'tournament' ? sections.filter(([,name]) => ['Teams','Score Board','Settings'].includes(name)) : sections).filter(([,name]) => name !== 'Score Board' || state.features?.scorecard !== false);
   const nav = host() ? available : available.filter(([,name]) => ['Live Auction','Teams','Results','Score Board'].includes(name));
   $('nav').innerHTML = nav.map(([symbol,name]) => `<button class="nav-btn ${page === name ? 'active' : ''}" type="button" data-page="${name}" ${page === name ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${symbol}</span>${name}</button>`).join('');
   $('side-bottom').innerHTML = host() ? btn('My account','home','subtle') : state.role === 'host' ? btn('My account','home','subtle') : esc(teamFor(state.teamId)?.name || 'Spectator view');
@@ -514,7 +526,7 @@ function playerCards() {
 }
 function registrationPanel() {
   const reg = state.registration;
-  if (!reg) return '';
+  if (!reg || state.features?.registration === false) return '';
   const open = reg.open && !reg.status;
   const note = reg.status ?? 'Players who use the link are added to this list automatically. Registration stays open while bidding runs and closes by itself when the player limit is reached.';
   return `<div style="margin-bottom:16px">${panel('Player registration',
@@ -540,9 +552,9 @@ function teams() {
   }).join('')}</tbody></table></section>` : '';
   const hostActions = !host() ? '' : tour
     ? btn('Add team with players','addSquad','primary') + btn('Add team','addTeam','subtle')
-    : btn('Copy player registration link','copyRegister','subtle') + btn('Add team with players','addSquad','subtle') + btn('Add team','addTeam','primary');
+    : (state.features?.registration !== false ? btn('Copy player registration link','copyRegister','subtle') : '') + btn('Add team with players','addSquad','subtle') + btn('Add team','addTeam','primary');
   const actions = `<div class="actions">${sold.length ? btn('Download Excel','exportTeamsXlsx','subtle') + btn('Download PDF','exportTeamsPdf','subtle') + btn('Download CSV','exportTeams','subtle') : ''}${hostActions}</div>`;
-  return heading('Teams', tour ? `${state.teams.length} team${state.teams.length === 1 ? '' : 's'} · ${sold.length} players` : `${state.teams.length}/${s.teamCount} registered · ${money(s.budget)} per team · ${sold.length} players sold`, actions) + summary +
+  return (tour ? registrationPanel() : '') + heading('Teams', tour ? `${state.teams.length} team${state.teams.length === 1 ? '' : 's'} · ${sold.length} players` : `${state.teams.length}/${s.teamCount} registered · ${money(s.budget)} per team · ${sold.length} players sold`, actions) + summary +
     `<div class="squads">${state.teams.map(team => {
       const squad = squadOf(team);
       const used = spent(team);
@@ -574,7 +586,7 @@ function scoreLink(m, withKey) {
 }
 let pointsList = null;
 async function loadMatches() {
-  if (!id || !state) return;
+  if (!id || !state || state.features?.scorecard === false) return;
   try {
     const [next, points] = await Promise.all([request('/api/score/' + id), request('/api/score/' + id + '/table')]);
     const json = JSON.stringify([next, points]);
@@ -589,7 +601,7 @@ async function loadMatches() {
 function matchCard(m) {
   const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
   const actions = isHostRole()
-    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id)}${btn('Delete','deleteMatch','tiny rose',m.id)}`
+    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${state.features?.youtube !== false ? btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id) : ''}${btn('Delete','deleteMatch','tiny rose',m.id)}`
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
   return `<article class="panel match-card"><div class="panel-body">
     <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
@@ -661,6 +673,7 @@ function render() {
   if (!host() && ['Player Pool','Settings'].includes(page)) page = 'Live Auction';
   // A tournament has no bidding, so it opens on its teams.
   if (state.kind === 'tournament' && ['Live Auction','Display','Player Pool','Results'].includes(page)) page = 'Teams';
+  if (page === 'Score Board' && state.features?.scorecard === false) page = 'Teams';
   header();
   const celebrationOn = celebrating();
   const staged = celebrationOn || stageActive();
@@ -760,7 +773,7 @@ function link(kind, team) {
   return url.href;
 }
 function sharing() {
-  const rows = [['Player registration link (send to players)','copyRegister'],['Spectator display','copyDisplay'],['Host recovery link (private)','copyHost'],...state.teams.map(team=>[team.name+' bidding link','copyTeam',team.id])];
+  const rows = [...(state.registration && state.features?.registration !== false ? [['Player registration link (send to players)','copyRegister']] : []),['Spectator display','copyDisplay'],['Host recovery link (private)','copyHost'],...state.teams.map(team=>[team.name+' bidding link','copyTeam',team.id])];
   dialog.innerHTML = `<header class="panel-head"><h2>Share auction links</h2>${btn('Close','close','tiny')}</header><div class="dialog-content"><p class="muted small">Send each bidding link only to its team. Keep the host recovery link private.</p><div class="copy-list">${rows.map(([label,action,teamId])=>`<div class="copy-row"><span>${esc(label)}</span>${btn('Copy link',action,'tiny',teamId)}</div>`).join('')}</div></div>`;
   dialog.showModal();
 }

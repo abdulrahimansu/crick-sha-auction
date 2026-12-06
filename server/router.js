@@ -10,6 +10,7 @@ const sessions = require('./sessions');
 const auctions = require('./auctions');
 const accounts = require('./accounts');
 const score = require('./score');
+const { requireFeature, roomAccess, signature } = require('./features');
 
 const MAX_BODY = 2 * 1024 * 1024;
 
@@ -131,7 +132,7 @@ async function adminRoute(req, res, parts, method, query) {
     if (method === 'GET') return send(res, 200, await accounts.listForAdmin());
     if (method === 'POST') {
       const body = await readBody(req);
-      return send(res, 200, await accounts.create(body.displayName, body.phone, body.username, body.validityDays, body.credits, body.tournaments, body.matches));
+      return send(res, 200, await accounts.create(body.displayName, body.phone, body.username, body.validityDays, body.credits, body.tournaments, body.matches, body.features));
     }
   }
   if (first === 'accounts' && id && !action && method === 'DELETE') {
@@ -164,14 +165,20 @@ async function auctionRoute(req, res, parts, method, query) {
       return send(res, 401, { error: 'Please sign in with your account to create an auction.' });
     return send(res, 200, await accounts.startAuction(role.id, query.get('kind') === 'tournament' ? 'tournament' : 'auction'));
   }
-  if (id && !action && method === 'GET') {
-    const raw = query.get('since');
-    const since = raw !== null && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
-    const state = await auctions.read(id, token, since);
-    return state === null ? send(res, 204) : send(res, 200, state);
+  if (id && ((!action && method === 'GET') || (action === 'commands' && method === 'POST'))) {
+    const { kind, features } = await roomAccess(id);
+    const featureVersion = signature(features);
+    if (kind !== 'tournament') requireFeature(features, 'auction');
+    if (!action) {
+      const raw = query.get('since');
+      const since = query.get('features') === featureVersion && raw !== null && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
+      const state = await auctions.read(id, token, since);
+      return state === null ? send(res, 204) : send(res, 200, { ...state, features, featureVersion });
+    }
+    const body = await readBody(req);
+    if (body.action === 'registration') requireFeature(features, 'registration');
+    return send(res, 200, { ...await auctions.change(id, token, body), features, featureVersion });
   }
-  if (id && action === 'commands' && method === 'POST')
-    return send(res, 200, await auctions.change(id, token, await readBody(req)));
   return send(res, 404, { error: 'Not found.' });
 }
 
@@ -181,6 +188,7 @@ async function registerRoute(req, res, parts, method) {
   const id = parts[1];
   const key = header(req, 'x-registration-key') || '';
   if (!id) return send(res, 404, { error: 'Not found.' });
+  requireFeature((await roomAccess(id)).features, 'registration');
   if (method === 'GET') return send(res, 200, await auctions.registrationInfo(id, key));
   if (method === 'POST') {
     if (!(await sessions.allow(`register|${sessions.clientIp(req)}`, 12, 60 * 60 * 1000)))
@@ -200,6 +208,9 @@ async function registerRoute(req, res, parts, method) {
 async function scoreRoute(req, res, parts, method, query) {
   const [, roomId, matchId] = parts; // parts[0] === 'score'
   if (!roomId) return send(res, 404, { error: 'Not found.' });
+  const { features } = await roomAccess(roomId);
+  requireFeature(features, 'scorecard');
+  if (query.get('view') === 'youtube') requireFeature(features, 'youtube');
   if (matchId === 'table' && method === 'GET') return send(res, 200, await score.standings(roomId));
   const tokens = [header(req, 'x-scorer-key'), header(req, 'x-auction-key')].filter(Boolean);
   if (!matchId) {

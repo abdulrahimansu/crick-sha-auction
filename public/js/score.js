@@ -48,7 +48,11 @@ async function request(url, { method = 'GET', body } = {}) {
   const response = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
   if (response.status === 204) return null;
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'The score board could not complete the request.');
+  if (!response.ok) {
+    const error = new Error(result.error || 'The score board could not complete the request.');
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 
@@ -361,8 +365,10 @@ function render() {
 }
 
 async function loadMatch(full = false) {
-  const since = match && !full ? '?since=' + match.seq : '';
-  const next = await request(`/api/score/${roomId}/${matchId}${since}`);
+  const query = new URLSearchParams();
+  if (match && !full) query.set('since', match.seq);
+  if (overlay || gallery) query.set('view', 'youtube');
+  const next = await request(`/api/score/${roomId}/${matchId}?${query}`);
   if (next && (!match || next.seq !== match.seq || next.canScore !== match.canScore)) {
     match = next;
     if (padMode && (match.status !== 'Live' || current()?.done)) padMode = null;
@@ -390,6 +396,10 @@ async function poll() {
   if (busy || document.hidden || !roomId) return;
   try { await (matchId ? loadMatch() : loadList()); }
   catch (error) {
+    if (error.status === 403) {
+      match = list = null;
+      listJson = '';
+    }
     if (!match && !list) {
       content.setAttribute('aria-busy', 'false');
       content.innerHTML = panel('Score Board unavailable', `<p class="empty">${esc(error.message)}</p>`);
