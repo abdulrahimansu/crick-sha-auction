@@ -94,7 +94,7 @@ function listView() {
       ${m.potm ? `<p class="sb-potm-line">★ Player of the match: ${esc(m.potm)}</p>` : ''}
     </a>`;
   }).join('');
-  return `<div class="heading"><h1>Matches</h1><p>Tap a match to follow the live score.</p></div>` +
+  return standingsView() + `<div class="heading"><h1>Matches</h1><p>Tap a match to follow the live score.</p></div>` +
     (cards ? `<div class="sb-match-list">${cards}</div>` : panel('No matches yet', '<p class="empty">The host has not created a match yet.</p>'));
 }
 
@@ -333,10 +333,20 @@ async function loadMatch(full = false) {
   }
 }
 
+let standings = null;
 async function loadList() {
-  const next = await request(`/api/score/${roomId}`);
-  const json = JSON.stringify(next);
-  if (json !== listJson) { listJson = json; list = next; render(); }
+  const [next, table] = await Promise.all([request(`/api/score/${roomId}`), request(`/api/score/${roomId}/table`)]);
+  const json = JSON.stringify([next, table]);
+  if (json !== listJson) { listJson = json; list = next; standings = table; render(); }
+}
+
+function standingsView() {
+  if (!standings || !standings.length) return '';
+  const showTies = standings.some(row => row.T > 0);
+  const head = `<tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>L</th>${showTies ? '<th>T</th>' : ''}<th>NR</th><th>Pts</th><th>NRR</th></tr>`;
+  const body = standings.map((row, i) => `<tr><td>${i + 1}</td><td><span style="display:flex;gap:8px;align-items:center">${teamDot(row)}<strong>${esc(row.name)}</strong></span></td><td>${row.P}</td><td>${row.W}</td><td>${row.L}</td>${showTies ? `<td>${row.T}</td>` : ''}<td>${row.NR}</td><td><strong>${row.Pts}</strong></td><td>${row.NRR > 0 ? '+' : ''}${row.NRR.toFixed(3)}</td></tr>`).join('');
+  return `<div class="heading"><h1>Points table</h1><p>Win 2 points, tie or no result 1 point. Ranked by points, then net run rate.</p></div>` +
+    `<section class="panel table-wrap"><table><thead>${head}</thead><tbody>${body}</tbody></table></section><br>`;
 }
 
 async function poll() {

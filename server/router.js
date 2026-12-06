@@ -198,6 +198,7 @@ async function registerRoute(req, res, parts, method) {
 async function scoreRoute(req, res, parts, method, query) {
   const [, roomId, matchId] = parts; // parts[0] === 'score'
   if (!roomId) return send(res, 404, { error: 'Not found.' });
+  if (matchId === 'table' && method === 'GET') return send(res, 200, await score.standings(roomId));
   const tokens = [header(req, 'x-scorer-key'), header(req, 'x-auction-key')].filter(Boolean);
   if (!matchId) {
     if (method === 'GET') return send(res, 200, await score.list(roomId, tokens));

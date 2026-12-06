@@ -561,14 +561,16 @@ function scoreLink(m, withKey) {
   if (withKey && m.scorerKey) url.hash = 'scorer=' + m.scorerKey;
   return url.href;
 }
+let pointsList = null;
 async function loadMatches() {
   if (!id || !state) return;
   try {
-    const next = await request('/api/score/' + id);
-    const json = JSON.stringify(next);
+    const [next, points] = await Promise.all([request('/api/score/' + id), request('/api/score/' + id + '/table')]);
+    const json = JSON.stringify([next, points]);
     if (json === matchJson) return;
     matchJson = json;
     matchList = next;
+    pointsList = points;
     const typing = content.contains(document.activeElement) && document.activeElement.matches('input,select');
     if (page === 'Score Board' && !dialog.open && !typing) render();
   } catch { /* the list is retried on the next tick */ }
@@ -582,6 +584,15 @@ function matchCard(m) {
     <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
     ${scores}${m.result ? `<p class="match-result">${esc(m.result)}</p>` : ''}${m.potm ? `<p class="small">★ Player of the match: <strong>${esc(m.potm)}</strong></p>` : ''}
     <div class="actions close-actions">${actions}</div></div></article>`;
+}
+// Points table in the style of a league table: P W L (T) NR Pts NRR.
+function pointsTable(rows) {
+  if (!rows || !rows.length) return '';
+  const showTies = rows.some(row => row.T > 0);
+  const head = `<tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>L</th>${showTies ? '<th>T</th>' : ''}<th>NR</th><th>Pts</th><th>NRR</th></tr>`;
+  const body = rows.map((row, i) => `<tr><td>${i + 1}</td><td><span style="display:flex;gap:8px;align-items:center">${teamMark(row)}<strong>${esc(row.name)}</strong></span></td><td>${row.P}</td><td>${row.W}</td><td>${row.L}</td>${showTies ? `<td>${row.T}</td>` : ''}<td>${row.NR}</td><td><strong>${row.Pts}</strong></td><td>${row.NRR > 0 ? '+' : ''}${row.NRR.toFixed(3)}</td></tr>`).join('');
+  return heading('Points table', 'Win 2 points, tie or no result 1 point. Ranked by points, then net run rate.') +
+    `<section class="panel table-wrap"><table><thead>${head}</thead><tbody>${body}</tbody></table></section><br>`;
 }
 function scoreBoard() {
   const eligible = state.teams.filter(team => roster(team).length >= 2);
@@ -598,7 +609,7 @@ function scoreBoard() {
     : '';
   const rows = matchList === null ? '' : matchList.length ? `<div class="match-list">${matchList.map(matchCard).join('')}</div>` : empty('No matches yet.');
   const listUrl = new URL('/score',location.origin); listUrl.searchParams.set('room',id);
-  return heading('Score Board','Live scores, match results and player of the match.',`<div class="actions"><a class="btn subtle" href="${esc(listUrl.href)}" target="_blank" rel="noopener">Public score page</a></div>`)+form+rows;
+  return heading('Score Board','Live scores, match results and player of the match.',`<div class="actions"><a class="btn subtle" href="${esc(listUrl.href)}" target="_blank" rel="noopener">Public score page</a></div>`)+pointsTable(pointsList)+form+rows;
 }
 
 const BOWLING = ['Right-arm fast','Right-arm fast-medium','Right-arm medium','Right-arm off spin','Right-arm leg spin','Left-arm fast','Left-arm medium','Left-arm orthodox','Left-arm wrist spin','Does not bowl'];

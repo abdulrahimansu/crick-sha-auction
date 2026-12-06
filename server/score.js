@@ -473,4 +473,61 @@ function view(match, scorer) {
   };
 }
 
-module.exports = { create, remove, list, read, command };
+// ---- Points table ------------------------------------------------------------------------------
+
+/**
+ * Points table for every team of the auction, from finished matches. Win 2 points, tie 1, no result 1.
+ * NRR = runs per over scored minus runs per over conceded. A team that was all out is credited with its full overs.
+ * Abandoned matches count as no result and are left out of NRR.
+ */
+async function standings(roomId) {
+  if (!isGuid(roomId)) throw notFound('This auction link does not exist.');
+  const room = await (await auctions()).findOne({ _id: roomId }, { projection: { teams: 1 } });
+  if (!room) throw notFound('This auction link does not exist.');
+  const docs = await (await matches()).find({ roomId, status: 'Finished' }, { projection: { 'innings.events': 0 } }).toArray();
+
+  const rows = new Map();
+  const rowFor = (team) => {
+    if (!rows.has(team.id)) {
+      rows.set(team.id, { id: team.id, name: text(team.name), color: text(team.color), P: 0, W: 0, L: 0, T: 0, NR: 0,
+        runsFor: 0, ballsFaced: 0, runsAgainst: 0, ballsBowled: 0 });
+    }
+    return rows.get(team.id);
+  };
+  for (const team of room.teams || []) rowFor(team);
+
+  for (const doc of docs) {
+    const [a, b] = doc.teams;
+    const rowA = rowFor(a), rowB = rowFor(b);
+    rowA.P++; rowB.P++;
+    const result = doc.result || {};
+    if (result.type === 'none') { rowA.NR++; rowB.NR++; continue; }
+    if (result.type === 'tie') { rowA.T++; rowB.T++; }
+    else if (result.winner === a.id) { rowA.W++; rowB.L++; }
+    else if (result.winner === b.id) { rowB.W++; rowA.L++; }
+
+    for (const innings of doc.innings) {
+      const battingTeam = doc.teams[innings.battingTeam];
+      const bowlingTeam = doc.teams[1 - innings.battingTeam];
+      const allOut = innings.wickets >= battingTeam.players.length - 1;
+      const balls = allOut ? doc.overs * 6 : innings.balls;
+      const bat = rowFor(battingTeam), bowl = rowFor(bowlingTeam);
+      bat.runsFor += innings.runs; bat.ballsFaced += balls;
+      bowl.runsAgainst += innings.runs; bowl.ballsBowled += balls;
+    }
+  }
+
+  const table = [...rows.values()].map((row) => {
+    const faced = row.ballsFaced > 0 ? (row.runsFor * 6) / row.ballsFaced : 0;
+    const conceded = row.ballsBowled > 0 ? (row.runsAgainst * 6) / row.ballsBowled : 0;
+    return {
+      id: row.id, name: row.name, color: row.color, P: row.P, W: row.W, L: row.L, T: row.T, NR: row.NR,
+      Pts: row.W * 2 + row.T + row.NR,
+      NRR: Math.round((faced - conceded) * 1000) / 1000
+    };
+  });
+  table.sort((x, y) => (y.Pts - x.Pts) || (y.NRR - x.NRR) || x.name.localeCompare(y.name));
+  return table;
+}
+
+module.exports = { create, remove, list, read, command, standings };
