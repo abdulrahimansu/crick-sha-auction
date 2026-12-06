@@ -1,5 +1,6 @@
 import { soldPoster, squadPoster, topBuyResult, canvasBlob, orderSquad } from '/js/poster.js';
 import { buildXlsx, buildPdf, buildListPdf, saveBlob } from '/js/export.js';
+import { readFileRows, squadsFromSheet, squadFromText, squadTemplate } from '/js/import.js';
 
 const $ = (id) => document.getElementById(id);
 const content = $('content');
@@ -463,7 +464,7 @@ function stepBid(delta) {
 }
 
 function budgetRows() {
-  if (!state.teams.length) return empty('No teams registered.') + (host() ? btn('Add a team','addTeam','primary') : '');
+  if (!state.teams.length) return empty('No teams registered.') + (host() ? btn('Add team with players','addSquad','primary') + btn('Add a team','addTeam','subtle') : '');
   const budget = state.settings.budget;
   return `<div class="team-list">${state.teams.map(team => {
     const used = spent(team);
@@ -530,7 +531,7 @@ function teams() {
     const squad = roster(team), best = topBuy(team);
     return `<tr><td><div class="team-title">${teamMark(team)}<strong>${esc(team.name)}</strong></div></td><td>${squad.length}/${s.rosterSize}</td><td>${squad.filter(p=>p.icon).length}/${s.iconLimit}</td><td>${money(spent(team))}</td><td>${money(s.budget-spent(team))}</td><td>${best ? `${esc(best.name)} · ${money(best.soldFor)}` : '—'}</td><td>${btn('Squad poster','squadPoster','tiny',team.id,!squad.length)}</td></tr>`;
   }).join('')}</tbody></table></section>` : '';
-  const actions = `<div class="actions">${sold.length ? btn('Download Excel','exportTeamsXlsx','subtle') + btn('Download PDF','exportTeamsPdf','subtle') + btn('Download CSV','exportTeams','subtle') : ''}${host() ? btn('Copy player registration link','copyRegister','subtle') + btn('Add team','addTeam','primary') : ''}</div>`;
+  const actions = `<div class="actions">${sold.length ? btn('Download Excel','exportTeamsXlsx','subtle') + btn('Download PDF','exportTeamsPdf','subtle') + btn('Download CSV','exportTeams','subtle') : ''}${host() ? btn('Copy player registration link','copyRegister','subtle') + btn('Add team with players','addSquad','subtle') + btn('Add team','addTeam','primary') : ''}</div>`;
   return heading('Teams',`${state.teams.length}/${s.teamCount} registered · ${money(s.budget)} per team · ${sold.length} players sold`, actions) + summary +
     `<div class="squads">${state.teams.map(team => {
       const squad = squadOf(team);
@@ -538,7 +539,7 @@ function teams() {
       return `<article class="panel squad-card" style="--team:${esc(team.color)}">
         <div class="squad-head">${teamMark(team)}<div class="grow"><h2>${esc(team.name)}</h2><p class="muted small">${squad.length}/${s.rosterSize} players · ${squad.filter(p=>p.icon).length}/${s.iconLimit} icons</p></div><div class="squad-left"><strong>${money(s.budget-used)}</strong><small>left</small></div></div>
         <div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/s.budget*100)}"><span style="width:${Math.min(100,used/s.budget*100)}%"></span></div>
-        <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${rolePill(p, team)}</strong><small>${esc(styles(p))}</small></div><span class="price">${p.assigned ? 'Icon' : money(p.soldFor)}</span>${squadActions(p, team)}</div>`).join('') : empty('No players acquired yet.')}</div>
+        <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${rolePill(p, team)}</strong><small>${esc(styles(p))}</small></div><span class="price">${p.assigned ? 'Icon' : p.soldFor > 0 ? money(p.soldFor) : ''}</span>${squadActions(p, team)}</div>`).join('') : empty('No players acquired yet.')}</div>
         <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${host()?`${btn('Set icon','setIcon','tiny primary',team.id,!canSetIcon(team))}${btn('Edit','editTeam','tiny',team.id)}${btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!!squad.length)}`:''}</div></article>`;
     }).join('') || empty('No teams registered.')}</div>`;
 }
@@ -684,6 +685,51 @@ function teamForm(team) {
   openForm(team ? 'Edit team' : 'Add team','team',
     `<input type="hidden" name="id" value="${esc(team?.id)}">${field('Team name','name',team?.name,'text',{required:true})}${field('Team color','color',team?.color ?? '#8b5cf6','color')}`);
 }
+// Rows read from a chosen file are held here until the host presses Import.
+let pendingRows = null;
+const squadSummary = (teams) => `${teams.length} team${teams.length === 1 ? '' : 's'}, ${teams.reduce((n, t) => n + t.players.length, 0)} players: ${teams.map(t => `${esc(t.name)} (${t.players.length})`).join(', ')}`;
+function squadForm() {
+  pendingRows = null;
+  openForm('Add team with players','squads',
+    `<p class="wide small muted">For teams that bring their own players. Players go straight into the team's squad, with no bidding. Upload a file for one or many teams, or type one team's list.</p>
+    <div class="wide"><label class="control">Excel or CSV file (Team, Player, Place, Batting style, Bowling style, Captain)<input name="file" type="file" accept=".xlsx,.csv,.txt"></label>
+    <div class="actions" style="margin-top:8px">${btn('Download template','squadTemplate','tiny')}</div></div>
+    <p id="squad-preview" class="wide small muted" role="status"></p>
+    <p class="wide small muted">Or add one team by typing:</p>
+    ${field('Team name','name','','text',{max:70})}${field('Team color','color','#8b5cf6','color')}
+    <label class="control wide">Players, one per line: Name, Place, Batting style, Bowling style. Put (C) after the captain's name.<textarea name="list" rows="7" placeholder="Rohit Sharma (C), Karkala, Right-hand bat, Right-arm fast&#10;Amit Kumar, Mangalore, Left-hand bat"></textarea></label>`, 'Import players');
+}
+function showSquadPreview(form) {
+  const preview = $('squad-preview');
+  if (!preview) return;
+  preview.style.color = '';
+  if (!pendingRows) { preview.textContent = ''; return; }
+  try {
+    preview.innerHTML = `Ready to import ${squadSummary(squadsFromSheet(pendingRows, form.elements.name.value.trim()))}.`;
+  } catch (error) {
+    preview.style.color = '#ffadd1';
+    preview.textContent = error.message;
+  }
+}
+dialog.addEventListener('change', async (event) => {
+  const input = event.target;
+  const form = input.form;
+  if (form?.dataset.form !== 'squads') return;
+  if (input.name === 'name') { showSquadPreview(form); return; }
+  if (input.name !== 'file') return;
+  pendingRows = null;
+  if (!input.files?.[0]) { showSquadPreview(form); return; }
+  $('squad-preview').textContent = 'Reading the file…';
+  try {
+    pendingRows = await readFileRows(input.files[0]);
+    showSquadPreview(form);
+  } catch (error) {
+    input.value = '';
+    showSquadPreview(form);
+    $('squad-preview').style.color = '#ffadd1';
+    $('squad-preview').textContent = error.message;
+  }
+});
 function link(kind, team) {
   if (kind==='register') {
     const reg = new URL('/register',location.origin);
@@ -913,6 +959,8 @@ const handlers = {
   addPlayer:()=>playerForm(),
   editPlayer: target=>playerForm(playerFor(target)),
   addTeam:()=>teamForm(),
+  addSquad:()=>squadForm(),
+  squadTemplate:()=>{ saveBlob(buildXlsx([squadTemplate()]),'squad-template.xlsx'); toast('Template downloaded.'); },
   setIcon: target=>iconForm(teamFor(target)),
   makeCaptain: target=>{ const p = playerFor(target); if (p) command('setCaptain',{teamId:p.soldTo,playerId:p.id},'Captain set.'); },
   clearCaptain: target=>{ const p = playerFor(target); if (p) command('setCaptain',{teamId:p.soldTo,playerId:''},'Captain removed.'); },
@@ -1059,6 +1107,11 @@ document.addEventListener('submit',async event=>{
         await command('player',{player:values},'Player profile saved.');
       } else if (type==='team') {
         await command('team',{team:values},'Team saved.');
+      } else if (type==='squads') {
+        const teams = pendingRows ? squadsFromSheet(pendingRows, values.name.trim()) : squadFromText(values.list, values.name.trim());
+        if (!pendingRows) teams[0].color = values.color;
+        await command('importSquads',{teams},`Imported ${teams.reduce((n, t) => n + t.players.length, 0)} players.`);
+        pendingRows = null;
       } else if (type==='icon') {
         await command('setIcon',{teamId:values.teamId,playerId:values.playerId},'Icon player set.');
       } else if (type==='confirm') {

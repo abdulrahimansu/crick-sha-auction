@@ -196,6 +196,9 @@ function applyHostCommand(room, command) {
         && !room.bids.some((bid) => bid.teamId === command.teamId), 'Teams with auction activity cannot be removed.');
       room.teams = room.teams.filter((team) => team.id !== command.teamId);
       break;
+    case 'importSquads':
+      importSquads(room, command.teams);
+      break;
     case 'player': {
       const draft = command.player;
       need(draft && typeof draft === 'object', 'Enter player details.');
@@ -506,6 +509,59 @@ async function register(id, key, request) {
 // ---- Validation helpers ------------------------------------------------------------------------
 
 /** Validates a contact number. A number can belong to only one player in a tournament. */
+const MAX_TEAMS = 64;
+const MAX_PLAYERS = 500;
+
+/**
+ * For tournaments where teams bring their own players: adds each team (matched by name, created when new)
+ * and places its players straight into the squad with no bidding. The team, player and roster limits are
+ * raised so the imported squads fit.
+ */
+function importSquads(room, input) {
+  need(Array.isArray(input) && input.length > 0, 'Add at least one team with players.');
+  need(input.length <= MAX_TEAMS, `You can import up to ${MAX_TEAMS} teams at a time.`);
+  let total = 0;
+  for (const entry of input) {
+    need(entry && typeof entry === 'object', 'Check the team list.');
+    entry.name = clean(entry.name, 70, true);
+    need(Array.isArray(entry.players) && entry.players.length > 0, `${entry.name} has no players.`);
+    total += entry.players.length;
+  }
+  need(total <= MAX_PLAYERS, `You can import up to ${MAX_PLAYERS} players at a time.`);
+
+  const key = (value) => text(value).trim().toLowerCase();
+  for (const entry of input) {
+    let team = room.teams.find((item) => key(item.name) === key(entry.name));
+    if (!team) {
+      need(room.teams.length < MAX_TEAMS, `A tournament can have up to ${MAX_TEAMS} teams.`);
+      const color = /^#[0-9a-fA-F]{6}$/.test(text(entry.color)) ? entry.color : COLORS[room.teams.length % COLORS.length];
+      team = newTeam({ name: entry.name, color });
+      room.teams.push(team);
+    }
+    const names = new Set(room.players.filter((p) => p.soldTo === team.id).map((p) => key(p.name)));
+    for (const draft of entry.players) {
+      need(draft && typeof draft === 'object', 'Check the player list.');
+      const name = clean(draft.name, 80, true);
+      if (names.has(key(name))) continue; // already in this squad
+      names.add(key(name));
+      const player = newPlayer({
+        name, club: team.name.slice(0, 80), place: clean(draft.place, 80, false),
+        battingStyle: clean(draft.battingStyle, 60, false), bowlingStyle: clean(draft.bowlingStyle, 60, false),
+        status: 'Sold', soldTo: team.id, soldFor: 0
+      });
+      room.players.push(player);
+      if (draft.captain === true) team.captain = player.id;
+    }
+  }
+
+  const settings = room.settings;
+  const biggest = Math.max(0, ...room.teams.map((t) => room.players.filter((p) => p.soldTo === t.id).length));
+  need(room.players.length <= MAX_PLAYERS && biggest <= MAX_PLAYERS, `A tournament can have up to ${MAX_PLAYERS} players.`);
+  settings.teamCount = Math.max(settings.teamCount, room.teams.length);
+  settings.playerCount = Math.max(settings.playerCount, room.players.length);
+  settings.rosterSize = Math.max(settings.rosterSize, biggest);
+}
+
 function cleanPhone(room, value, exceptPlayerId, required) {
   const phone = text(value).trim();
   if (phone.length === 0) {
