@@ -1,3 +1,4 @@
+import { generateFixtures } from '/js/fixtures.js';
 import { soldPoster, squadPoster, topBuyResult, canvasBlob, orderSquad } from '/js/poster.js';
 import { buildXlsx, buildPdf, buildListPdf, saveBlob } from '/js/export.js';
 import { readFileRows, squadsFromSheet, squadFromText, squadTemplate } from '/js/import.js';
@@ -622,6 +623,50 @@ function pointsTable(rows) {
   return heading('Points table', 'Win 2 points, tie or no result 1 point. Ranked by points, then net run rate.') +
     `<section class="panel table-wrap"><table><thead>${head}</thead><tbody>${body}</tbody></table></section><br>`;
 }
+let fixturePlan = null;
+let fixtureConfig = null;
+
+function fixtureForm() {
+  const teams = state.teams;
+  if (teams.length < 2) return;
+  const format = fixtureConfig?.format ?? 'league';
+  const grouping = fixtureConfig?.grouping ?? 'shared';
+  const assignments = teams.map((team, i) =>
+    `<label class="control">${esc(team.name)}<input name="pool-${esc(team.id)}" maxlength="24" value="${esc(fixtureConfig?.assignments[team.id] ?? (i % 2 ? 'Pool B' : 'Pool A'))}"></label>`).join('');
+  openForm('Prepare fixtures', 'fixtures', `
+    <label class="control">Format<select name="format"><option value="league" ${format === 'league' ? 'selected' : ''}>League</option><option value="knockout" ${format === 'knockout' ? 'selected' : ''}>Knockout</option></select></label>
+    <label class="control">Pools<select name="grouping"><option value="shared" ${grouping === 'shared' ? 'selected' : ''}>One shared pool</option><option value="separate" ${grouping === 'separate' ? 'selected' : ''}>Separate pools</option></select></label>
+    <fieldset class="wide" id="fixture-pools" ${grouping === 'shared' ? 'hidden disabled' : ''}>
+      <legend>Team pools</legend><div class="form-grid">${assignments}</div>
+    </fieldset>`, 'Generate fixtures');
+}
+
+function previewFixtures(data) {
+  const format = data.get('format');
+  const grouping = data.get('grouping');
+  const assignments = Object.fromEntries(state.teams.map(team => [team.id, data.get('pool-' + team.id)?.trim()]));
+  const pools = new Map();
+  for (const team of state.teams) {
+    const name = grouping === 'shared' ? 'All teams' : assignments[team.id];
+    if (!name) throw new Error('Enter a pool name for each team.');
+    const key = name.toLowerCase();
+    if (!pools.has(key)) pools.set(key, { name, teams: [] });
+    pools.get(key).teams.push({ id: team.id, name: team.name });
+  }
+  if (grouping === 'separate' && pools.size < 2) throw new Error('Enter at least two different pool names.');
+  for (const pool of pools.values()) {
+    if (pool.teams.length < 2) throw new Error(`${pool.name} needs at least two teams.`);
+  }
+  fixtureConfig = { format, grouping, assignments: grouping === 'shared' ? fixtureConfig?.assignments ?? {} : assignments };
+  fixturePlan = generateFixtures(format, [...pools.values()]);
+  dialog.innerHTML = `<header class="panel-head"><h2>${format === 'league' ? 'League fixtures' : 'Knockout fixtures'}</h2>${btn('Close','close','tiny')}</header>
+    <div class="dialog-content stack">
+      <div class="actions">${btn('Edit setup','fixtures','subtle')}${btn('Download CSV','downloadFixtures','primary')}</div>
+      <div class="table-wrap"><table><thead><tr><th>Match</th><th>Pool</th><th>Round</th><th>Team A</th><th>Team B</th></tr></thead><tbody>${fixturePlan.map(row =>
+        `<tr><td>${row.number}</td><td>${esc(row.pool)}</td><td>${esc(row.round)}</td><td>${esc(row.home.name)}</td><td>${esc(row.away.name)}</td></tr>`).join('')}</tbody></table></div>
+    </div>`;
+}
+
 function scoreBoard() {
   const eligible = state.teams.filter(team => roster(team).length >= 2);
   const form = isHostRole()
@@ -637,7 +682,7 @@ function scoreBoard() {
     : '';
   const rows = matchList === null ? '' : matchList.length ? `<div class="match-list">${matchList.map(matchCard).join('')}</div>` : empty('No matches yet.');
   const listUrl = new URL('/score',location.origin); listUrl.searchParams.set('room',id);
-  return heading('Score Board','Live scores, match results and player of the match.',`<div class="actions"><a class="btn subtle" href="${esc(listUrl.href)}" target="_blank" rel="noopener">Public score page</a></div>`)+pointsTable(pointsList)+form+rows;
+  return heading('Score Board','Live scores, match results and player of the match.',`<div class="actions">${isHostRole() ? btn('Prepare fixtures','fixtures','primary','',state.teams.length < 2) : ''}<a class="btn subtle" href="${esc(listUrl.href)}" target="_blank" rel="noopener">Public score page</a></div>`)+pointsTable(pointsList)+form+rows;
 }
 
 const BOWLING = ['Right-arm fast','Right-arm fast-medium','Right-arm medium','Right-arm off spin','Right-arm leg spin','Left-arm fast','Left-arm medium','Left-arm orthodox','Left-arm wrist spin','Does not bowl'];
@@ -826,6 +871,11 @@ function showSquadPreview(form) {
 dialog.addEventListener('change', async (event) => {
   const input = event.target;
   const form = input.form;
+  if (form?.dataset.form === 'fixtures' && input.name === 'grouping') {
+    const pools = $('fixture-pools');
+    pools.hidden = pools.disabled = input.value === 'shared';
+    return;
+  }
   if (form?.dataset.form !== 'squads') return;
   if (input.name === 'name') { showSquadPreview(form); return; }
   if (input.name !== 'file') return;
@@ -1068,6 +1118,13 @@ function confirmAction(action, target, title, info) {
   openForm(title,'confirm',`<p class="wide">${esc(info)}</p><p class="wide small" role="status" data-action-status hidden></p><input type="hidden" name="action" value="${action}"><input type="hidden" name="target" value="${esc(target)}"><input type="hidden" name="revision" value="${state.revision}">`,'Confirm');
 }
 const handlers = {
+  fixtures: fixtureForm,
+  downloadFixtures: () => {
+    if (!fixturePlan) return;
+    downloadCsv([['Match','Pool','Round','Team A','Team B'], ...fixturePlan.map(row =>
+      [row.number,row.pool,row.round,row.home.name,row.away.name])], `${exportName()}-fixtures.csv`);
+    toast('Fixture list downloaded.');
+  },
   home:()=>location.href='/?new=1',
   new:()=>create(false),
   newTournament:()=>create(false,'tournament'),
@@ -1246,7 +1303,9 @@ document.addEventListener('submit',async event=>{
     } else {
       const type=form.dataset.form;
       const values=Object.fromEntries(data);
-      if (type==='player') {
+      if (type==='fixtures') {
+        previewFixtures(data);
+      } else if (type==='player') {
         values.photo=await imageValue(data,'photo',playerFor(values.id)?.photo);
         delete values.basePrice;
         values.icon=data.has('icon');
