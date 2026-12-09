@@ -289,7 +289,7 @@ export async function squadPoster(state, team) {
   ctx.fillStyle = '#cbd5e1';
   setFont(ctx, 22, 750);
   spacing(ctx, '4px');
-  ctx.fillText('orderSquad(state.players.filter(player => player.soldTo === team.id), team) ANNOUNCEMENT', WIDTH / 2, 175);
+  ctx.fillText('SQUAD ANNOUNCEMENT', WIDTH / 2, 175);
   spacing(ctx, '0px');
   ctx.fillStyle = rgba(team.color, 0.7);
   ctx.fillRect(margin, 204, WIDTH - 2 * margin, 2);
