@@ -11,19 +11,21 @@ let session;
 try { session = JSON.parse(localStorage.getItem(keyName)); } catch { session = null; }
 const params = new URLSearchParams(location.search);
 const roomId = params.get('room');
+const watching = !!roomId && params.has('display');
 const fragment = new URLSearchParams(location.hash.slice(1));
 const teamKey = fragment.get('team');
 const hostKey = fragment.get('host');
-if (roomId && hostKey) {
+if (roomId && hostKey && !watching) {
   session = { id: roomId, token: hostKey };
   localStorage.setItem(keyName, JSON.stringify(session));
   localStorage.setItem(roomKey(roomId), hostKey);
   history.replaceState(null, '', location.pathname + location.search);
 }
 const id = roomId ?? (params.has('new') ? null : session?.id);
-const token = teamKey ?? (id && (!roomId || hostKey || params.has('manage')) ?
+const token = watching ? null : teamKey ?? (id && (!roomId || hostKey || params.has('manage')) ?
   localStorage.getItem(roomKey(id)) || (session?.id === id ? session.token : null) : null);
 let state;
+let viewerPoster;
 let page = params.has('display') ? 'Display' : 'Live Auction';
 let filter = '';
 let poolStatus = '';
@@ -162,7 +164,7 @@ function applyState(next) {
   if (state && next.revision < state.revision) return;
   const latestLotChanged = state?.activePlayer !== next.activePlayer;
   state = next;
-  trackSale(next);
+  if (!watching) trackSale(next);
   if (!editing && !dialog.open && (!(document.activeElement instanceof HTMLInputElement) || latestLotChanged)) render();
   else updatePending = true;
 }
@@ -189,7 +191,7 @@ async function refresh() {
     }
     if (!state) {
       content.setAttribute('aria-busy', 'false');
-      content.innerHTML = panel('Auction unavailable', empty(error.message) + btn('Return to workspace','home'));
+      content.innerHTML = panel('Auction unavailable', empty(error.message) + (watching ? '' : btn('Return to workspace','home')));
     }
   }
 }
@@ -375,7 +377,7 @@ function lotPanel() {
     <h3>${esc(player.name)}</h3><p class="muted">${esc(playerSub(player))}</p></div></div>
     <div class="bid-box"><div><div class="small muted">${top ? 'Current bid' : 'Opening price'}</div><div class="money">${money(top?.amount ?? base(player))}</div></div>
     <div class="small muted">${top ? 'Leading team' : 'No bids yet'}<br><strong>${esc(teamFor(top?.teamId)?.name ?? '')}</strong></div></div>${form}${end}`,
-    `${badge('Live lot','live')}${btn('Big screen','openStage','tiny subtle')}`);
+    `${badge('Live lot','live')}${watching ? '' : btn('Big screen','openStage','tiny subtle')}`);
 }
 
 const stagePhoto = (p) => p.photo
@@ -666,10 +668,62 @@ function settings() {
     <button class="btn primary">Save settings</button></form>`;
 }
 
+function renderViewer() {
+  $('nav').replaceChildren();
+  $('side-bottom').textContent = 'Spectator view';
+  $('page-name').textContent = 'Watch auction';
+  $('top-actions').innerHTML = badge(state.locked ? 'Auction closed' : 'View only');
+  document.body.classList.remove('stage-on');
+
+  const sales = [...state.results].reverse();
+  const latestSale = sales.find(row => row.status === 'Sold');
+  const squads = state.teams.map(team => {
+    const players = squadOf(team);
+    const rows = players.map(player => `<div class="squad-row">${avatar(player)}<div class="grow"><strong>${esc(player.name)}</strong><small>${esc(styles(player))}</small></div><span class="price">${player.assigned ? 'Icon' : money(player.soldFor)}</span></div>`).join('');
+    const budget = `${money(spent(team))} spent · ${money(state.settings.budget - spent(team))} remaining`;
+    return panel(esc(team.name), `<p class="small muted">${budget}</p>${rows || empty('No players acquired yet.')}`, teamMark(team));
+  }).join('');
+
+  const results = sales.map(row => `<div class="queue-line"><div class="grow"><strong>${esc(playerFor(row.playerId)?.name ?? 'Player')}</strong><small>${esc(teamFor(row.teamId)?.name ?? '')}</small></div>${badge(row.status)}<strong>${row.status === 'Sold' ? money(row.amount) : ''}</strong></div>`).join('');
+  content.innerHTML = hero() + `<div class="stack">
+    <div class="workspace"><div class="stack">${lotPanel()}</div><div class="stack">${activity()}</div></div>
+    <h2>Team squads</h2><div class="squads">${squads || empty('No teams registered.')}</div>
+    <div class="workspace"><div class="stack">${panel('Auction results', results || empty('No lots have been closed.'))}</div>
+    <div class="stack">${panel('Latest sold poster', latestSale ? '<div id="viewer-poster" class="poster-wrap"></div>' : empty('The first sale poster will appear here.'))}</div></div>
+  </div>`;
+  if (!latestSale) {
+    viewerPoster = null;
+    return;
+  }
+
+  const slot = $('viewer-poster');
+  const posterState = state;
+  const key = JSON.stringify([latestSale, playerFor(latestSale.playerId), teamFor(latestSale.teamId), state.settings]);
+  if (viewerPoster?.key !== key) {
+    viewerPoster = {
+      key,
+      image: soldPoster(posterState, latestSale).then(canvas => canvas.toDataURL('image/png')).catch(() => null),
+    };
+  }
+  viewerPoster.image.then(src => {
+    if (!slot.isConnected) return;
+    if (!src) {
+      slot.textContent = 'Poster unavailable.';
+      return;
+    }
+    const img = document.createElement('img');
+    img.className = 'poster-img';
+    img.alt = `Sold poster for ${posterState.players.find(player => player.id === latestSale.playerId)?.name ?? 'the latest player'}`;
+    img.src = src;
+    slot.append(img);
+  });
+}
+
 function render() {
   if (!state) return;
   updatePending = false;
   content.setAttribute('aria-busy','false');
+  if (watching) { renderViewer(); return; }
   if (!host() && ['Player Pool','Settings'].includes(page)) page = 'Live Auction';
   // A tournament has no bidding, so it opens on its teams.
   if (state.kind === 'tournament' && ['Live Auction','Display','Player Pool','Results'].includes(page)) page = 'Teams';
