@@ -89,3 +89,38 @@ dialog:has(.poster-wrap){width:min(560px,calc(100% - 24px));max-height:calc(100d
 .squad-row .row-actions{display:flex;gap:4px;flex:none;flex-wrap:wrap;justify-content:flex-end}.squad-row .pill{margin-left:6px;vertical-align:middle}
 .match-list{display:grid;gap:14px;margin-top:16px}.match-card .panel-body{display:grid;gap:8px}.match-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.match-line{display:flex;align-items:baseline;gap:10px}.match-line strong{margin-left:auto;font-size:1.15rem}.match-result{margin:0;color:var(--green);font-weight:700}
 .control textarea{border:1px solid #44415d;border-radius:8px;padding:10px 11px;width:100%;min-width:0;background:#141423;color:var(--text);font:inherit;resize:vertical}.control input[type=file]{padding:8px}
+
+
+.match-versus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(5px, 1.5vw, 14px);
+}
+.match-side {
+  display: grid;
+  place-items: center;
+  padding: clamp(8px, 2vw, 16px);
+  border: 1px solid #4c4368;
+  border-color: color-mix(in srgb, var(--match-team) 55%, transparent);
+  border-radius: 12px;
+  background: #26213b;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--match-team) 20%, #181827), #181827);
+  color: #f8fafc;
+  color: color-mix(in srgb, var(--match-team) 26%, #fff);
+  font-size: clamp(1rem, 3vw, 1.45rem);
+  font-weight: 850;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.match-vs {
+  align-self: center;
+  padding: 4px 7px;
+  border: 1px solid #76613a;
+  border-radius: 8px;
+  color: #ffe2a0;
+  background: #32283a;
+  font-size: .78rem;
+  font-weight: 900;
+}

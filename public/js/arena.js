@@ -613,7 +613,11 @@ function matchCard(m) {
     ? `${m.status === 'Pending' ? '' : btn(m.status === 'Upcoming' ? 'Start match' : m.status === 'Finished' ? 'Open' : 'Continue scoring','openMatch','tiny primary',m.id)}${m.status === 'Pending' ? '' : btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${state.features?.youtube !== false ? btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id) : ''}${remove}`
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
   return `<article class="panel match-card"><div class="panel-body">
-    <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
+    <div class="match-versus">${m.teams.map((team, index) => {
+      const accent = /^#[0-9a-f]{6}$/i.test(team.color) ? team.color : ['#a78bfa', '#38bdf8'][index];
+      return `<strong class="match-side" style="--match-team:${accent}">${esc(team.name)}</strong>`;
+    }).join('<span class="match-vs">VS</span>')}</div>
+    <div class="match-head"><div class="small muted">${esc(m.title)} · ${m.overs} overs</div>${badge(m.status)}</div>
     ${scores}${m.pendingReason ? `<p class="small muted">${esc(m.pendingReason)}</p>` : ''}${m.result ? `<p class="match-result">${esc(m.result)}</p>` : ''}${m.potm ? `<p class="small">★ Player of the match: <strong>${esc(m.potm)}</strong></p>` : ''}
     <div class="actions close-actions">${actions}</div></div></article>`;
 }
