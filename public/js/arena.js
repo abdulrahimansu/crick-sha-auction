@@ -606,8 +606,11 @@ async function loadMatches() {
 }
 function matchCard(m) {
   const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}${s.superOver ? ' · Super Over ' + s.superOver : ''}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
+  const remove = m.fixture
+    ? ['Pending', 'Upcoming'].includes(m.status) ? btn('Delete fixture','deleteMatch','tiny rose',m.id) : ''
+    : btn('Delete','deleteMatch','tiny rose',m.id);
   const actions = isHostRole()
-    ? `${m.status === 'Pending' ? '' : btn(m.status === 'Upcoming' ? 'Start match' : m.status === 'Finished' ? 'Open' : 'Continue scoring','openMatch','tiny primary',m.id)}${m.status === 'Pending' ? '' : btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${state.features?.youtube !== false ? btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id) : ''}${btn('Delete','deleteMatch','tiny rose',m.id)}`
+    ? `${m.status === 'Pending' ? '' : btn(m.status === 'Upcoming' ? 'Start match' : m.status === 'Finished' ? 'Open' : 'Continue scoring','openMatch','tiny primary',m.id)}${m.status === 'Pending' ? '' : btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${state.features?.youtube !== false ? btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id) : ''}${remove}`
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
   return `<article class="panel match-card"><div class="panel-body">
     <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
@@ -1187,8 +1190,14 @@ const handlers = {
   copyThemes:(target, button)=>{ const m = matchList?.find(x => x.id === target); if (m) copy(scoreLink(m, false) + '&themes=1', button); },
   deleteMatch:async target=>{
     const m = matchList?.find(x => x.id === target);
-    if (!m || !confirm(`Delete "${m.title}"? Its score and scorer link will be removed.`)) return;
-    try { await request(`/api/score/${id}/${target}`, { method:'DELETE' }); toast('Match deleted.'); await loadMatches(); } catch (error) { toast(error.message, true); }
+    if (!m) return;
+    const message = m.fixture ? `Delete fixture "${m.title}" from the match list?` : `Delete "${m.title}"? Its score and scorer link will be removed.`;
+    if (!confirm(message)) return;
+    try {
+      await request(`/api/score/${id}/${target}`, { method:'DELETE' });
+      toast(m.fixture ? 'Fixture deleted.' : 'Match deleted.');
+      await loadMatches();
+    } catch (error) { toast(error.message, true); }
   },
   start:target=>command('start',{playerId:target},'Lot opened.'),
   sold:target=>confirmAction('sold',target,'Mark player sold',`Award ${playerFor(target).name} to ${teamFor(state.currentBid.teamId).name} for ${state.currentBid.amount.toLocaleString()} ${state.settings.currency}?`),

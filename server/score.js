@@ -208,10 +208,16 @@ async function create(roomId, tokens, body) {
 
 async function remove(roomId, matchId, tokens) {
   need(await isHost(roomId, tokens), 'Only the auction host can delete matches.');
-  await loadMatch(roomId, matchId); // not found when it is missing or already deleted
-  need(!(await (await matches()).findOne({ roomId, 'fixture.sources': matchId, deleted: { $ne: true } })), 'Delete dependent fixtures first.');
+  const match = await loadMatch(roomId, matchId);
+  need(!match.fixture || match.status === 'Upcoming', 'A fixture can only be deleted before it starts.');
+  const collection = await matches();
+  need(!(await collection.findOne({ roomId, 'fixture.sources': matchId, deleted: { $ne: true } })),
+    'Another knockout fixture depends on this match. Delete that fixture first.');
   // Hidden rather than erased, so the account's usage report stays complete.
-  await (await matches()).updateOne({ _id: matchId, roomId }, { $set: { deleted: true, deletedAt: nowIso() } });
+  const filter = { _id: matchId, roomId, deleted: { $ne: true } };
+  if (match.fixture) filter.status = 'Upcoming';
+  const result = await collection.updateOne(filter, { $set: { deleted: true, deletedAt: nowIso() } });
+  if (!result.matchedCount) throw conflict('This match changed. Refresh the match list and try again.');
 }
 
 async function list(roomId, tokens) {
@@ -640,6 +646,7 @@ function summary(doc, host) {
   }));
   return {
     id: doc._id, title: doc.title, overs: doc.overs, status: doc.status, createdAt: doc.createdAt,
+    fixture: !!doc.fixture,
     teams: doc.teams.map((team) => ({ id: team.id, name: team.name, color: team.color })),
     scores, result: doc.result?.text ?? null,
     potm: doc.potm ? playerName(doc, doc.potm) : null,
