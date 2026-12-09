@@ -116,7 +116,6 @@ function inningsSetup(match, idx) {
 function snapshotTeam(room, team) {
   const players = (room.players || []).filter(player => player.soldTo === team.id)
     .map(player => ({ id: player.id, name: text(player.name) }));
-  need(players.length >= 2, `${team.name} needs at least 2 players in its squad before a match can be set up.`);
   return { id: team.id, name: text(team.name), color: text(team.color), players };
 }
 
@@ -166,22 +165,38 @@ async function createFixtureMatches(room, body, everything, overs) {
   return { created: result.upsertedCount, total: ids.length };
 }
 
-function resolveFixture(doc, byId) {
+function resolveFixture(doc, byId, squads) {
   if (!doc.fixture || doc.status !== 'Upcoming') return doc;
+  let waitingForWinner = false;
   const teams = doc.teams.map((team, index) => {
-    const source = byId.get(doc.fixture.sources[index]);
+    const sourceId = doc.fixture.sources[index];
+    const source = byId.get(sourceId);
     const winner = source?.status === 'Finished' && source.result?.winner;
-    return (winner && source.teams.find(side => side.id === winner)) || team;
+    const side = sourceId ? (winner && source.teams.find(item => item.id === winner)) : team;
+    if (!side) {
+      waitingForWinner = true;
+      return team;
+    }
+    return squads.get(side.id) ?? { ...side, players: [] };
   });
   const ready = teams.every(team => team.players.length >= 2) && teams[0].id !== teams[1].id;
-  return { ...doc, teams, status: ready ? 'Upcoming' : 'Pending' };
+  const pendingReason = ready ? null : waitingForWinner ? 'Waiting for qualifying teams' : 'Waiting for both teams to have at least two players';
+  return { ...doc, teams, status: ready ? 'Upcoming' : 'Pending', pendingReason };
+}
+
+async function fixtureSquads(roomId) {
+  const room = await (await auctions()).findOne({ _id: roomId }, { projection: { teams: 1, players: 1 } });
+  return new Map((room?.teams ?? []).map(team => [team.id, snapshotTeam(room, team)]));
 }
 
 async function readyMatch(doc) {
-  const sources = doc.fixture?.sources.filter(Boolean);
-  if (doc.status !== 'Upcoming' || !sources?.length) return doc;
-  const prior = await (await matches()).find({ roomId: doc.roomId, _id: { $in: sources }, deleted: { $ne: true } }).toArray();
-  return resolveFixture(doc, new Map(prior.map(match => [match._id, match])));
+  if (!doc.fixture || doc.status !== 'Upcoming') return doc;
+  const sources = doc.fixture.sources.filter(Boolean);
+  const [squads, prior] = await Promise.all([
+    fixtureSquads(doc.roomId),
+    sources.length ? (await matches()).find({ roomId: doc.roomId, _id: { $in: sources }, deleted: { $ne: true } }).toArray() : []
+  ]);
+  return resolveFixture(doc, new Map(prior.map(match => [match._id, match])), squads);
 }
 
 async function create(roomId, tokens, body) {
@@ -201,7 +216,9 @@ async function create(roomId, tokens, body) {
   need(teams[0] && teams[1], 'Choose both teams.');
   need(teams[0].id !== teams[1].id, 'Choose two different teams.');
   const title = text(body.title).trim().slice(0, 60) || `Match ${everything.length + 1}`;
-  const doc = newMatch(roomId, title, overs, teams.map(team => snapshotTeam(room, team)));
+  const squads = teams.map(team => snapshotTeam(room, team));
+  for (const team of squads) need(team.players.length >= 2, `${team.name} needs at least 2 players in its squad before a match can be set up.`);
+  const doc = newMatch(roomId, title, overs, squads);
   await (await matches()).insertOne(doc);
   return summary(doc, true);
 }
@@ -224,7 +241,8 @@ async function list(roomId, tokens) {
   const host = await isHost(roomId, tokens);
   const docs = (await (await matches()).find({ roomId }, { projection: { 'innings.events': 0 } }).toArray()).filter((doc) => !doc.deleted);
   const byId = new Map(docs.map(doc => [doc._id, doc]));
-  const resolved = docs.map(doc => resolveFixture(doc, byId));
+  const squads = docs.some(doc => doc.fixture && doc.status === 'Upcoming') ? await fixtureSquads(roomId) : new Map();
+  const resolved = docs.map(doc => resolveFixture(doc, byId, squads));
   const order = { Live: 0, Upcoming: 1, Pending: 2, Finished: 3 };
   resolved.sort((a, b) => (order[a.status] - order[b.status])
     || (a.fixture?.planKey && a.fixture.planKey === b.fixture?.planKey ? a.fixture.number - b.fixture.number : 0)
@@ -244,7 +262,7 @@ async function command(roomId, matchId, tokens, cmd) {
   const match = await readyMatch(await loadMatch(roomId, matchId));
   if (!(await canScore(match, tokens))) throw forbidden('Your link does not allow scoring this match.');
   need(Number(cmd.seq) === match.seq, 'The score changed on another device. It has been refreshed, please try again.');
-  need(match.status !== 'Pending', 'Wait for both qualifying teams before starting this match.');
+  need(match.status !== 'Pending', match.pendingReason || 'This fixture is not ready to start.');
   if (cmd.action === 'undo' && match.status === 'Finished' && match.fixture) {
     need(!(await (await matches()).findOne({ roomId, 'fixture.sources': matchId,
       deleted: { $ne: true }, status: { $ne: 'Upcoming' } })), 'A dependent fixture has already started.');
@@ -647,6 +665,7 @@ function summary(doc, host) {
   return {
     id: doc._id, title: doc.title, overs: doc.overs, status: doc.status, createdAt: doc.createdAt,
     fixture: !!doc.fixture,
+    pendingReason: doc.pendingReason ?? null,
     teams: doc.teams.map((team) => ({ id: team.id, name: team.name, color: team.color })),
     scores, result: doc.result?.text ?? null,
     potm: doc.potm ? playerName(doc, doc.potm) : null,
@@ -670,6 +689,7 @@ function view(match, scorer) {
     innings, result: match.result, potm: match.potm ? { id: match.potm, name: playerName(match, match.potm) } : null,
     canScore: scorer,
     fixture: !!match.fixture,
+    pendingReason: match.pendingReason ?? null,
     potmRecommendation: scorer ? recommendPlayerOfMatch(match) : null,
     awaitingSecondInnings, canStartSuperOver, nextInnings, target,
     headline: current ? `${current.team} ${current.runs}/${current.wickets} (${current.overs} ov)` : 'Match not started'

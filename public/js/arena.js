@@ -614,7 +614,7 @@ function matchCard(m) {
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
   return `<article class="panel match-card"><div class="panel-body">
     <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
-    ${scores}${m.result ? `<p class="match-result">${esc(m.result)}</p>` : ''}${m.potm ? `<p class="small">★ Player of the match: <strong>${esc(m.potm)}</strong></p>` : ''}
+    ${scores}${m.pendingReason ? `<p class="small muted">${esc(m.pendingReason)}</p>` : ''}${m.result ? `<p class="match-result">${esc(m.result)}</p>` : ''}${m.potm ? `<p class="small">★ Player of the match: <strong>${esc(m.potm)}</strong></p>` : ''}
     <div class="actions close-actions">${actions}</div></div></article>`;
 }
 // Points table in the style of a league table: P W L (T) NR Pts NRR.

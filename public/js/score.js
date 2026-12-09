@@ -139,7 +139,7 @@ function hero() {
   const inn = current();
   if (!inn) {
     return `<section class="sb-hero"><div class="sb-vs">${match.teams.map(t => `<div>${teamDot(t)}<strong>${esc(t.name)}</strong></div>`).join('<em>v</em>')}</div>
-      <p class="sb-sub">${match.overs} overs a side${match.status === 'Pending' ? ' · waiting for qualifying teams' : match.status === 'Upcoming' ? ' · match has not started' : ''}</p></section>`;
+      <p class="sb-sub">${match.overs} overs a side${match.status === 'Pending' ? ' · ' + esc(match.pendingReason || 'Waiting for qualifying teams') : match.status === 'Upcoming' ? ' · match has not started' : ''}</p></section>`;
   }
   const second = inn.index % 2 === 1 ? inn : null;
   const first = second ? match.innings[inn.index - 1] : inn;
@@ -393,7 +393,7 @@ async function loadMatch(full = false) {
   if (match && !full) query.set('since', match.seq);
   if (overlay || gallery) query.set('view', 'youtube');
   const next = await request(`/api/score/${roomId}/${matchId}?${query}`);
-  if (next && (!match || next.seq !== match.seq || next.canScore !== match.canScore || next.status !== match.status || next.teams.some((team, i) => team.id !== match.teams[i]?.id))) {
+  if (next && (!match || next.seq !== match.seq || next.canScore !== match.canScore || next.status !== match.status || next.pendingReason !== match.pendingReason || next.teams.some((team, i) => team.id !== match.teams[i]?.id))) {
     match = next;
     if (padMode && (match.status !== 'Live' || current()?.done)) padMode = null;
     render();
