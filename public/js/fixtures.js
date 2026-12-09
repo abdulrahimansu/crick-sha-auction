@@ -42,5 +42,48 @@ export function generateFixtures(format, pools) {
       }
     }
   }
-  return fixtures;
+  return spaceFixtures(fixtures, format);
+}
+
+function spaceFixtures(fixtures, format) {
+  const pending = [...fixtures];
+  const teamIds = new Map();
+  const numbers = new Map();
+  const schedule = [];
+  let previous = new Set();
+
+  for (const fixture of fixtures) {
+    teamIds.set(fixture.number, new Set([fixture.home, fixture.away].flatMap(side =>
+      side.winnerOf ? [...teamIds.get(side.winnerOf)] : [side.id ?? side.name])));
+  }
+  while (pending.length) {
+    const nextRound = new Map();
+    for (const row of pending) {
+      if (!nextRound.has(row.pool)) nextRound.set(row.pool, row.round);
+    }
+    const ready = pending.filter(row =>
+      (format !== 'league' || nextRound.get(row.pool) === row.round) &&
+      [row.home, row.away].every(side => !side.winnerOf || numbers.has(side.winnerOf)));
+    let pick = ready[0], fewest = Infinity;
+    for (const row of ready) {
+      const overlap = [...teamIds.get(row.number)].filter(id => previous.has(id)).length;
+      if (overlap < fewest) {
+        pick = row;
+        fewest = overlap;
+      }
+      if (!overlap) break;
+    }
+
+    pending.splice(pending.indexOf(pick), 1);
+    const number = schedule.length + 1;
+    numbers.set(pick.number, number);
+    const renumberSide = side => {
+      if (!side.winnerOf) return side;
+      const winnerOf = numbers.get(side.winnerOf);
+      return { winnerOf, name: `Winner of match ${winnerOf}` };
+    };
+    schedule.push({ ...pick, number, home: renumberSide(pick.home), away: renumberSide(pick.away) });
+    previous = teamIds.get(pick.number);
+  }
+  return schedule;
 }

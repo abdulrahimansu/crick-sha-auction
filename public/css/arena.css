@@ -124,3 +124,22 @@ dialog:has(.poster-wrap){width:min(560px,calc(100% - 24px));max-height:calc(100d
   font-size: .78rem;
   font-weight: 900;
 }
+
+
+.match-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.match-number {
+  display: inline-block;
+  padding: 4px 9px;
+  border: 1px solid #897044;
+  border-radius: 8px;
+  background: #392d1d;
+  color: #ffe2a0;
+  font-size: .9rem;
+  font-weight: 850;
+  white-space: nowrap;
+}

@@ -617,7 +617,10 @@ function matchCard(m) {
       const accent = /^#[0-9a-f]{6}$/i.test(team.color) ? team.color : ['#a78bfa', '#38bdf8'][index];
       return `<strong class="match-side" style="--match-team:${accent}">${esc(team.name)}</strong>`;
     }).join('<span class="match-vs">VS</span>')}</div>
-    <div class="match-head"><div class="small muted">${esc(m.title)} · ${m.overs} overs</div>${badge(m.status)}</div>
+    <div class="match-head"><div class="match-meta">
+      ${m.fixtureNumber ? `<strong class="match-number">Match ${m.fixtureNumber}</strong>` : ''}
+      <span class="small muted">${esc(m.fixtureNumber ? m.title.replace(/^Match \d+\s*·\s*/, '') : m.title)} · ${m.overs} overs</span>
+    </div>${badge(m.status)}</div>
     ${scores}${m.pendingReason ? `<p class="small muted">${esc(m.pendingReason)}</p>` : ''}${m.result ? `<p class="match-result">${esc(m.result)}</p>` : ''}${m.potm ? `<p class="small">★ Player of the match: <strong>${esc(m.potm)}</strong></p>` : ''}
     <div class="actions close-actions">${actions}</div></div></article>`;
 }
@@ -674,7 +677,7 @@ function previewFixtures(data) {
         <button class="btn primary">Create matches</button>
       </form>
       <div class="table-wrap"><table><thead><tr><th>Match</th><th>Pool</th><th>Round</th><th>Team A</th><th>Team B</th></tr></thead><tbody>${fixturePlan.map(row =>
-        `<tr><td>${row.number}</td><td>${esc(row.pool)}</td><td>${esc(row.round)}</td><td>${esc(row.home.name)}</td><td>${esc(row.away.name)}</td></tr>`).join('')}</tbody></table></div>
+        `<tr><td><strong class="match-number">${row.number}</strong></td><td>${esc(row.pool)}</td><td>${esc(row.round)}</td><td>${esc(row.home.name)}</td><td>${esc(row.away.name)}</td></tr>`).join('')}</tbody></table></div>
     </div>`;
 }
 

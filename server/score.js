@@ -665,6 +665,7 @@ function summary(doc, host) {
   return {
     id: doc._id, title: doc.title, overs: doc.overs, status: doc.status, createdAt: doc.createdAt,
     fixture: !!doc.fixture,
+    fixtureNumber: doc.fixture?.number ?? null,
     pendingReason: doc.pendingReason ?? null,
     teams: doc.teams.map((team) => ({ id: team.id, name: team.name, color: team.color })),
     scores, result: doc.result?.text ?? null,
