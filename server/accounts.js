@@ -155,13 +155,13 @@ async function matchTotal(roomIds) {
 }
 
 /** Throws when creating one more match would go over the account's match limit. Rooms without an account are not limited. */
-async function checkMatchAllowance(room) {
+async function checkMatchAllowance(room, additional = 1) {
   if (!room?.accountId) return;
   const account = await get(room.accountId);
   if (!account || account.matchLimit === null || account.matchLimit === undefined) return;
   const used = await matchTotal(account.auctions || []);
-  need(used < account.matchLimit,
-    `This account has used all ${account.matchLimit} match${account.matchLimit === 1 ? '' : 'es'} it is allowed. Please contact admin to add more.`);
+  need(used + additional <= account.matchLimit,
+    `This request exceeds the account’s limit of ${account.matchLimit} matches. Please contact admin to add more.`);
 }
 
 const whole = (value, label, max) => {

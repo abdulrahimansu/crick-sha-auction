@@ -113,12 +113,86 @@ function inningsSetup(match, idx) {
 
 // ---- Public operations -------------------------------------------------------------------------
 
+function snapshotTeam(room, team) {
+  const players = (room.players || []).filter(player => player.soldTo === team.id)
+    .map(player => ({ id: player.id, name: text(player.name) }));
+  need(players.length >= 2, `${team.name} needs at least 2 players in its squad before a match can be set up.`);
+  return { id: team.id, name: text(team.name), color: text(team.color), players };
+}
+
+function newMatch(roomId, title, overs, teams, key = guid()) {
+  return {
+    _id: key, roomId, title, overs, createdAt: nowIso(), token: guid(), seq: 0, status: 'Upcoming',
+    teams, toss: null, innings: [], result: null, potm: null
+  };
+}
+
+async function createFixtureMatches(room, body, everything, overs) {
+  const { fixtures } = body;
+  need(Array.isArray(fixtures) && fixtures.length > 0 && fixtures.length <= MAX_MATCHES,
+    `Choose a fixture list with 1 to ${MAX_MATCHES} matches.`);
+  const teamMap = new Map(room.teams.map(team => [team.id, team]));
+  const plan = fixtures.map((row, index) => {
+    need(row && Array.isArray(row.slots) && row.slots.length === 2, 'Every fixture needs two sides.');
+    const slots = row.slots.map(slot => {
+      need(slot && ((typeof slot.teamId === 'string' && teamMap.has(slot.teamId)) ||
+        (Number.isInteger(slot.winnerOf) && slot.winnerOf > 0 && slot.winnerOf <= index)), 'Invalid fixture side.');
+      return teamMap.has(slot.teamId) ? { teamId: slot.teamId } : { winnerOf: slot.winnerOf };
+    });
+    need(JSON.stringify(slots[0]) !== JSON.stringify(slots[1]), 'Choose two different sides.');
+    return { slots, title: text(row.title).trim().slice(0, 60) || `Fixture ${index + 1}` };
+  });
+  // The same plan produces the same match IDs, even on retry or another device.
+  const planKey = digest(JSON.stringify([room._id, overs, plan])).toString('hex');
+  const ids = plan.map((_, index) => digest(`${planKey}:${index}`).toString('hex').slice(0, 32));
+  const existing = new Set(everything.map(doc => doc._id));
+  const additional = ids.filter(id => !existing.has(id)).length;
+  if (!additional) return { created: 0, total: ids.length };
+  need(everything.filter(doc => !doc.deleted).length + additional <= MAX_MATCHES,
+    `This fixture list exceeds the tournament limit of ${MAX_MATCHES} matches.`);
+  await accounts.checkMatchAllowance(room, additional);
+
+  const docs = plan.flatMap(({ slots, title }, index) => {
+    if (existing.has(ids[index])) return [];
+    const teams = slots.map(slot => slot.teamId ? snapshotTeam(room, teamMap.get(slot.teamId)) :
+      { id: ids[slot.winnerOf - 1], name: `Winner of match ${slot.winnerOf}`, color: '#888888', players: [] });
+    const doc = newMatch(room._id, title, overs, teams, ids[index]);
+    doc.fixture = { number: index + 1, planKey, sources: slots.map(slot => slot.winnerOf ? ids[slot.winnerOf - 1] : null) };
+    return [doc];
+  });
+  const result = await (await matches()).bulkWrite(docs.map(doc => ({
+    updateOne: { filter: { _id: doc._id, roomId: room._id }, update: { $setOnInsert: doc }, upsert: true }
+  })));
+  return { created: result.upsertedCount, total: ids.length };
+}
+
+function resolveFixture(doc, byId) {
+  if (!doc.fixture || doc.status !== 'Upcoming') return doc;
+  const teams = doc.teams.map((team, index) => {
+    const source = byId.get(doc.fixture.sources[index]);
+    const winner = source?.status === 'Finished' && source.result?.winner;
+    return (winner && source.teams.find(side => side.id === winner)) || team;
+  });
+  const ready = teams.every(team => team.players.length >= 2) && teams[0].id !== teams[1].id;
+  return { ...doc, teams, status: ready ? 'Upcoming' : 'Pending' };
+}
+
+async function readyMatch(doc) {
+  const sources = doc.fixture?.sources.filter(Boolean);
+  if (doc.status !== 'Upcoming' || !sources?.length) return doc;
+  const prior = await (await matches()).find({ roomId: doc.roomId, _id: { $in: sources }, deleted: { $ne: true } }).toArray();
+  return resolveFixture(doc, new Map(prior.map(match => [match._id, match])));
+}
+
 async function create(roomId, tokens, body) {
   const room = await (await auctions()).findOne({ _id: roomId });
   if (!room) throw notFound('This auction link does not exist.');
   need(tokens.some((token) => sameSecret(token, room.hostToken)), 'Only the auction host can create matches.');
   // Deleted matches are only hidden (they still count towards the account's usage), so they are not part of the room's own cap.
   const everything = await (await matches()).find({ roomId }, { projection: { deleted: 1 } }).toArray();
+  const overs = Number(body.overs ?? 10);
+  need(Number.isInteger(overs) && overs >= 1 && overs <= 50, 'Overs per innings must be a whole number from 1 to 50.');
+  if (body.fixtures !== undefined) return createFixtureMatches(room, body, everything, overs);
   const count = everything.filter((doc) => !doc.deleted).length;
   need(count < MAX_MATCHES, 'This auction already has the maximum number of matches.');
   await accounts.checkMatchAllowance(room);
@@ -126,19 +200,8 @@ async function create(roomId, tokens, body) {
   const teams = [body.teamA, body.teamB].map((teamId) => (room.teams || []).find((team) => team.id === teamId));
   need(teams[0] && teams[1], 'Choose both teams.');
   need(teams[0].id !== teams[1].id, 'Choose two different teams.');
-  const snapshotTeam = (team) => {
-    const players = (room.players || []).filter((player) => player.soldTo === team.id).map((player) => ({ id: player.id, name: text(player.name) }));
-    need(players.length >= 2, `${team.name} needs at least 2 players in its squad before a match can be set up.`);
-    return { id: team.id, name: text(team.name), color: text(team.color), players };
-  };
-  const overs = Number(body.overs ?? 10);
-  need(Number.isInteger(overs) && overs >= 1 && overs <= 50, 'Overs per innings must be a whole number from 1 to 50.');
   const title = text(body.title).trim().slice(0, 60) || `Match ${everything.length + 1}`;
-
-  const doc = {
-    _id: guid(), roomId, title, overs, createdAt: nowIso(), token: guid(), seq: 0, status: 'Upcoming',
-    teams: teams.map(snapshotTeam), toss: null, innings: [], result: null, potm: null
-  };
+  const doc = newMatch(roomId, title, overs, teams.map(team => snapshotTeam(room, team)));
   await (await matches()).insertOne(doc);
   return summary(doc, true);
 }
@@ -146,6 +209,7 @@ async function create(roomId, tokens, body) {
 async function remove(roomId, matchId, tokens) {
   need(await isHost(roomId, tokens), 'Only the auction host can delete matches.');
   await loadMatch(roomId, matchId); // not found when it is missing or already deleted
+  need(!(await (await matches()).findOne({ roomId, 'fixture.sources': matchId, deleted: { $ne: true } })), 'Delete dependent fixtures first.');
   // Hidden rather than erased, so the account's usage report stays complete.
   await (await matches()).updateOne({ _id: matchId, roomId }, { $set: { deleted: true, deletedAt: nowIso() } });
 }
@@ -153,28 +217,36 @@ async function remove(roomId, matchId, tokens) {
 async function list(roomId, tokens) {
   const host = await isHost(roomId, tokens);
   const docs = (await (await matches()).find({ roomId }, { projection: { 'innings.events': 0 } }).toArray()).filter((doc) => !doc.deleted);
-  const order = { Live: 0, Upcoming: 1, Finished: 2 };
-  docs.sort((a, b) => (order[a.status] - order[b.status])
+  const byId = new Map(docs.map(doc => [doc._id, doc]));
+  const resolved = docs.map(doc => resolveFixture(doc, byId));
+  const order = { Live: 0, Upcoming: 1, Pending: 2, Finished: 3 };
+  resolved.sort((a, b) => (order[a.status] - order[b.status])
+    || (a.fixture?.planKey && a.fixture.planKey === b.fixture?.planKey ? a.fixture.number - b.fixture.number : 0)
     || (a.status === 'Finished' ? text(b.createdAt).localeCompare(text(a.createdAt)) : text(a.createdAt).localeCompare(text(b.createdAt))));
-  return docs.map((doc) => summary(doc, host));
+  return resolved.map(doc => summary(doc, host));
 }
 
 async function read(roomId, matchId, tokens, since) {
-  const match = await loadMatch(roomId, matchId);
+  const match = await readyMatch(await loadMatch(roomId, matchId));
   // Watchers poll with the version they already have, so there is nothing to send when it has not changed.
-  if (since !== null && since !== undefined && Number(since) === match.seq) return null;
+  if (since !== null && since !== undefined && Number(since) === match.seq && !(match.fixture && ['Upcoming', 'Pending'].includes(match.status))) return null;
   return view(match, await canScore(match, tokens));
 }
 
 /** Applies one scoring command. `seq` must be the version the scorer is looking at, so double taps cannot score twice. */
 async function command(roomId, matchId, tokens, cmd) {
-  const match = await loadMatch(roomId, matchId);
+  const match = await readyMatch(await loadMatch(roomId, matchId));
   if (!(await canScore(match, tokens))) throw forbidden('Your link does not allow scoring this match.');
   need(Number(cmd.seq) === match.seq, 'The score changed on another device. It has been refreshed, please try again.');
+  need(match.status !== 'Pending', 'Wait for both qualifying teams before starting this match.');
+  if (cmd.action === 'undo' && match.status === 'Finished' && match.fixture) {
+    need(!(await (await matches()).findOne({ roomId, 'fixture.sources': matchId,
+      deleted: { $ne: true }, status: { $ne: 'Upcoming' } })), 'A dependent fixture has already started.');
+  }
   const expected = match.seq;
   apply(match, cmd);
   match.seq++;
-  const saved = await (await matches()).replaceOne({ _id: match._id, seq: expected }, match);
+  const saved = await (await matches()).replaceOne({ _id: match._id, seq: expected, deleted: { $ne: true } }, match);
   if (!saved.matchedCount) throw conflict('The score changed on another device. It has been refreshed, please try again.');
   return view(match, true);
 }
@@ -185,6 +257,7 @@ function apply(match, cmd) {
   const action = text(cmd.action);
   switch (action) {
     case 'start': return startMatch(match, cmd);
+    case 'startFixture': return startFixtureMatch(match, cmd);
     case 'startInnings': return startFollowingInnings(match, cmd);
     case 'startSuperOver': return startFollowingInnings(match, cmd, true);
     case 'abandon': return abandon(match, cmd);
@@ -213,6 +286,23 @@ function checkOpeners(match, battingTeam, cmd) {
   need(striker !== nonStriker, 'The two opening batters must be different players.');
   need(bowling.some((p) => p.id === bowler), `Choose the opening bowler from ${match.teams[1 - battingTeam].name}.`);
   return { striker, nonStriker, bowler };
+}
+
+function startFixtureMatch(match, cmd) {
+  need(match.fixture && match.status === 'Upcoming' && !match.innings.length, 'This fixture is not ready to start.');
+  const overs = Number(cmd.overs);
+  need(Number.isInteger(overs) && overs >= 1 && overs <= 50, 'Overs per innings must be a whole number from 1 to 50.');
+  const tossWinner = match.teams.findIndex(team => team.id === cmd.tossWinner);
+  need(tossWinner >= 0, 'Choose who won the toss.');
+  need(cmd.choice === 'bat' || cmd.choice === 'bowl', 'Choose whether the toss winner bats or bowls first.');
+  const battingTeam = cmd.choice === 'bat' ? tossWinner : 1 - tossWinner;
+  const batting = match.teams[battingTeam], bowling = match.teams[1 - battingTeam];
+  need(batting.players.length >= 2 && bowling.players.length >= 2, 'Both teams need at least two players.');
+  startMatch(match, {
+    tossWinner: cmd.tossWinner, choice: cmd.choice,
+    striker: batting.players[0].id, nonStriker: batting.players[1].id, bowler: bowling.players[0].id
+  });
+  match.overs = overs;
 }
 
 function startMatch(match, cmd) {
@@ -572,6 +662,7 @@ function view(match, scorer) {
     toss: match.toss ? { team: match.teams.find((team) => team.id === match.toss.winner)?.name, choice: match.toss.choice } : null,
     innings, result: match.result, potm: match.potm ? { id: match.potm, name: playerName(match, match.potm) } : null,
     canScore: scorer,
+    fixture: !!match.fixture,
     potmRecommendation: scorer ? recommendPlayerOfMatch(match) : null,
     awaitingSecondInnings, canStartSuperOver, nextInnings, target,
     headline: current ? `${current.team} ${current.runs}/${current.wickets} (${current.overs} ov)` : 'Match not started'

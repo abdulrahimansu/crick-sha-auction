@@ -607,7 +607,7 @@ async function loadMatches() {
 function matchCard(m) {
   const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}${s.superOver ? ' · Super Over ' + s.superOver : ''}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
   const actions = isHostRole()
-    ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${state.features?.youtube !== false ? btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id) : ''}${btn('Delete','deleteMatch','tiny rose',m.id)}`
+    ? `${m.status === 'Pending' ? '' : btn(m.status === 'Upcoming' ? 'Start match' : m.status === 'Finished' ? 'Open' : 'Continue scoring','openMatch','tiny primary',m.id)}${m.status === 'Pending' ? '' : btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${state.features?.youtube !== false ? btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id) : ''}${btn('Delete','deleteMatch','tiny rose',m.id)}`
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
   return `<article class="panel match-card"><div class="panel-body">
     <div class="match-head"><div><strong>${esc(m.title)}</strong><div class="small muted">${esc(m.teams[0].name)} v ${esc(m.teams[1].name)} · ${m.overs} overs</div></div>${badge(m.status)}</div>
@@ -661,16 +661,35 @@ function previewFixtures(data) {
   fixturePlan = generateFixtures(format, [...pools.values()]);
   dialog.innerHTML = `<header class="panel-head"><h2>${format === 'league' ? 'League fixtures' : 'Knockout fixtures'}</h2>${btn('Close','close','tiny')}</header>
     <div class="dialog-content stack">
-      <div class="actions">${btn('Edit setup','fixtures','subtle')}${btn('Download CSV','downloadFixtures','primary')}</div>
+      <div class="actions">${btn('Edit setup','fixtures','subtle')}${btn('Download CSV','downloadFixtures')}</div>
+      <form id="fixture-matches-form" class="actions">
+        <p class="small muted wide" role="status" data-action-status hidden></p>
+        <button class="btn primary">Create matches</button>
+      </form>
       <div class="table-wrap"><table><thead><tr><th>Match</th><th>Pool</th><th>Round</th><th>Team A</th><th>Team B</th></tr></thead><tbody>${fixturePlan.map(row =>
         `<tr><td>${row.number}</td><td>${esc(row.pool)}</td><td>${esc(row.round)}</td><td>${esc(row.home.name)}</td><td>${esc(row.away.name)}</td></tr>`).join('')}</tbody></table></div>
     </div>`;
 }
 
+async function createFixtureMatches() {
+  const fixtures = fixturePlan.map(row => ({
+    title: `Match ${row.number} · ${row.pool} · ${row.round}`,
+    slots: [row.home, row.away].map(side => side.id ? { teamId: side.id } : { winnerOf: side.winnerOf })
+  }));
+  const result = await request(`/api/score/${id}`, {
+    method: 'POST',
+    body: { fixtures }
+  });
+  dialog.close();
+  await loadMatches();
+  render();
+  toast(result.created ? `${result.created} fixture matches created.` : 'These fixture matches are already in Score Board.');
+}
+
 function scoreBoard() {
   const eligible = state.teams.filter(team => roster(team).length >= 2);
   const form = isHostRole()
-    ? panel('New match', eligible.length >= 2
+    ? panel('Add match manually', eligible.length >= 2
       ? `<form id="match-form" class="form-grid">
           ${field('Match title (optional)','title','','text',{max:60,wide:true})}
           <label class="control">Team A<select name="teamA">${eligible.map((t,i)=>`<option value="${esc(t.id)}" ${i===0?'selected':''}>${esc(t.name)} (${roster(t).length} players)</option>`).join('')}</select></label>
@@ -1255,7 +1274,7 @@ document.addEventListener('submit',async event=>{
   const form=event.target;
   // Read the id attribute: forms with a field named "id" (team and player forms) shadow form.id with that input.
   const formId=form.getAttribute('id');
-  if (!['bid-form','settings-form','modal-form','login-form','match-form'].includes(formId)) return;
+  if (!['bid-form','settings-form','modal-form','login-form','match-form','fixture-matches-form'].includes(formId)) return;
   event.preventDefault();
   if (busy || form.dataset.sending) return;
   form.dataset.sending = 'true';
@@ -1276,6 +1295,8 @@ document.addEventListener('submit',async event=>{
     if (formId==='login-form') {
       await request('/api/account/login', { method:'POST', secret:null, body:{ username:data.get('username'), password:data.get('password') } });
       await landing();
+    } else if (formId==='fixture-matches-form') {
+      await createFixtureMatches();
     } else if (formId==='match-form') {
       if (data.get('teamA') === data.get('teamB')) throw new Error('Choose two different teams.');
       const created = await request(`/api/score/${id}`, { method:'POST', body:{ title:data.get('title'), teamA:data.get('teamA'), teamB:data.get('teamB'), overs:Number(data.get('overs')) } });
@@ -1334,7 +1355,13 @@ document.addEventListener('submit',async event=>{
         }
       }
     }
-  } catch (error) { toast(error.message,true); }
+  } catch (error) {
+    toast(error.message,true);
+    if (formId === 'fixture-matches-form' && status) {
+      status.textContent = error.message;
+      confirmationFailed = true;
+    }
+  }
   finally {
     delete form.dataset.sending;
     if (submit?.isConnected) {

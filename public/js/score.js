@@ -139,7 +139,7 @@ function hero() {
   const inn = current();
   if (!inn) {
     return `<section class="sb-hero"><div class="sb-vs">${match.teams.map(t => `<div>${teamDot(t)}<strong>${esc(t.name)}</strong></div>`).join('<em>v</em>')}</div>
-      <p class="sb-sub">${match.overs} overs a side${match.status === 'Upcoming' ? ' · match has not started' : ''}</p></section>`;
+      <p class="sb-sub">${match.overs} overs a side${match.status === 'Pending' ? ' · waiting for qualifying teams' : match.status === 'Upcoming' ? ' · match has not started' : ''}</p></section>`;
   }
   const second = inn.index % 2 === 1 ? inn : null;
   const first = second ? match.innings[inn.index - 1] : inn;
@@ -294,7 +294,14 @@ function pad(inn) {
 function scorerArea() {
   if (!match.canScore) return '';
   const inn = current();
-  if (match.status === 'Upcoming') return startForm();
+  if (match.status === 'Upcoming') {
+    return match.fixture ? panel('Start fixture', `<form id="fixture-start-form" class="sb-form" data-draft>
+      <label class="control">Overs per innings<input name="overs" type="number" min="1" max="50" required value="${esc(draft.overs ?? match.overs)}"></label>
+      <label class="control">Toss won by<select name="toss" required>${options(match.teams, draft.toss || '', 'Select toss winner')}</select></label>
+      <label class="control">Elected to<select name="choice" required>${options([{ id: 'bat', name: 'Bat first' }, { id: 'bowl', name: 'Bowl first' }], draft.choice || '', 'Select decision')}</select></label>
+      <button class="btn primary wide">Start scoring</button></form>
+      <p class="small muted">The opening batters and bowler come from the squad order.</p>`) : startForm();
+  }
   if (match.status === 'Finished') return match.canStartSuperOver ? followingInningsForm(true) : '';
   if (match.awaitingSecondInnings) return followingInningsForm();
   if (!inn || inn.done) return '';
@@ -386,7 +393,7 @@ async function loadMatch(full = false) {
   if (match && !full) query.set('since', match.seq);
   if (overlay || gallery) query.set('view', 'youtube');
   const next = await request(`/api/score/${roomId}/${matchId}?${query}`);
-  if (next && (!match || next.seq !== match.seq || next.canScore !== match.canScore)) {
+  if (next && (!match || next.seq !== match.seq || next.canScore !== match.canScore || next.status !== match.status || next.teams.some((team, i) => team.id !== match.teams[i]?.id))) {
     match = next;
     if (padMode && (match.status !== 'Live' || current()?.done)) padMode = null;
     render();
@@ -502,9 +509,13 @@ document.addEventListener('change', (event) => {
 
 document.addEventListener('submit', async (event) => {
   const form = event.target;
-  if (!['start-form', 'second-form', 'super-over-form', 'wicket-form'].includes(form.id)) return;
+  if (!['start-form', 'second-form', 'super-over-form', 'wicket-form', 'fixture-start-form'].includes(form.id)) return;
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
+  if (form.id === 'fixture-start-form') {
+    if (await act({ action: 'startFixture', overs: Number(data.overs), tossWinner: data.toss, choice: data.choice }, 'Match started.')) draft = {};
+    return;
+  }
   if (form.id === 'wicket-form') {
     normaliseWicket();
     const wicket = { kind: wk.kind, out: wk.kind === 'runout' ? wk.out : 'striker', fielder: wk.fielder || '' };

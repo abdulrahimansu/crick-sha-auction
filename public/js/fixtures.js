@@ -3,7 +3,7 @@ export function generateFixtures(format, pools) {
   const add = (pool, round, home, away) => {
     const fixture = { number: fixtures.length + 1, pool, round, home, away };
     fixtures.push(fixture);
-    return { name: `Winner of match ${fixture.number}` };
+    return { winnerOf: fixture.number, name: `Winner of match ${fixture.number}` };
   };
 
   function knockout(pool, teams) {
