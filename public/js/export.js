@@ -328,7 +328,7 @@ async function pdfFromPages(pages) {
   return new Blob([concat(parts)], { type: 'application/pdf' });
 }
 
-// ---------------------------------------------------------------- Player list PDF (photo, name, place)
+// ---------------------------------------------------------------- Player list PDF (photo, name, place, club)
 function loadImage(src) {
   return new Promise((resolve) => {
     if (!src) { resolve(null); return; }
@@ -349,12 +349,12 @@ function roundedPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// data: { title, subtitle, players: [{ name, place, photo, icon }] }
+// data: { title, subtitle, players: [{ name, place, club, photo, icon }] }
 async function drawListPages(data) {
   const photos = await Promise.all(data.players.map((player) => loadImage(player.photo)));
   const pages = [];
   const ROW = 96, PHOTO = 76;
-  const cols = { n: MARGIN + 14, photo: MARGIN + 84, name: MARGIN + 190, place: MARGIN + 700 };
+  const cols = { n: MARGIN + 14, photo: MARGIN + 84, name: MARGIN + 190, place: MARGIN + 550, club: MARGIN + 805 };
   let canvas, ctx, y;
 
   const newPage = (first) => {
@@ -388,6 +388,7 @@ async function drawListPages(data) {
     ctx.fillText('PHOTO', cols.photo, y + 22);
     ctx.fillText('PLAYER', cols.name, y + 22);
     ctx.fillText('PLACE', cols.place, y + 22);
+    ctx.fillText('CLUB', cols.club, y + 22);
     y += 44;
   };
 
@@ -432,7 +433,8 @@ async function drawListPages(data) {
     ctx.fillText(fit(ctx, label, cols.place - cols.name - 20), cols.name, y + ROW / 2);
     ctx.fillStyle = '#4a4560';
     ctx.font = `500 25px ${FONT}`;
-    ctx.fillText(fit(ctx, player.place || '-', PAGE_W - MARGIN - cols.place - 14), cols.place, y + ROW / 2);
+    ctx.fillText(fit(ctx, player.place || '-', cols.club - cols.place - 20), cols.place, y + ROW / 2);
+    ctx.fillText(fit(ctx, player.club || '-', PAGE_W - MARGIN - cols.club - 14), cols.club, y + ROW / 2);
     ctx.strokeStyle = '#ebe8f3';
     ctx.beginPath(); ctx.moveTo(MARGIN, y + ROW); ctx.lineTo(PAGE_W - MARGIN, y + ROW); ctx.stroke();
     y += ROW;

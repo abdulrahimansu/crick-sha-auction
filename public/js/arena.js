@@ -958,7 +958,7 @@ async function exportTeamsPdf() {
   }
 }
 
-// The registered player list (photo, name, place) to send to the franchises.
+// The registered player list (photo, name, place, club) to send to the franchises.
 async function exportPlayersPdf() {
   const s = state.settings;
   if (!state.players.length) return;
@@ -967,7 +967,7 @@ async function exportPlayersPdf() {
     const blob = await buildListPdf({
       title: s.name,
       subtitle: `Player list · ${state.players.length} players`,
-      players: state.players.map(p => ({ name: p.name, place: p.place, photo: p.photo, icon: !!p.icon }))
+      players: state.players.map(p => ({ name: p.name, place: p.place, club: p.club, photo: p.photo, icon: !!p.icon }))
     });
     saveBlob(blob, `${exportName()}-player-list.pdf`);
     toast('Player list PDF downloaded.');
