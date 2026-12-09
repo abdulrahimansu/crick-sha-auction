@@ -83,11 +83,11 @@ const avatar = (p, big=false) => p.photo
   ? `<img class="avatar ${big ? 'big' : ''}" alt="" src="${esc(p.photo)}">`
   : `<span class="avatar ${big ? 'big' : ''}" aria-hidden="true">${esc(initial(p.name))}</span>`;
 
-function toast(message, error=false) {
+function toast(message, error=false, pending=false) {
   $('toast').textContent = message;
   $('toast').className = error ? 'on error' : 'on';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').className = '', 3900);
+  if (!pending) toastTimer = setTimeout(() => $('toast').className = '', 3900);
 }
 
 async function request(url, { method='GET', body, secret=token }={}) {
@@ -168,6 +168,7 @@ async function refresh() {
 async function command(action, values={}, message='') {
   if (busy) return false;
   busy = true;
+  toast('Updating auction…', false, true);
   try {
     const next = await request(`/api/auctions/${id}/commands`, {
       method:'POST', body:{action, revision:state.revision, ...values}
@@ -178,7 +179,7 @@ async function command(action, values={}, message='') {
     editing = false;
     updatePending = false;
     render();
-    if (message) toast(message);
+    toast(message || 'Auction updated.');
     if (pendingPoster) {
       const sale = pendingPoster;
       pendingPoster = null;
@@ -662,15 +663,29 @@ function sharing() {
   dialog.innerHTML = `<header class="panel-head"><h2>Share auction links</h2>${btn('Close','close','tiny')}</header><div class="dialog-content"><p class="muted small">Send each bidding link only to its team. Keep the host recovery link private.</p><div class="copy-list">${rows.map(([label,action,teamId])=>`<div class="copy-row"><span>${esc(label)}</span>${btn('Copy link',action,'tiny',teamId)}</div>`).join('')}</div></div>`;
   dialog.showModal();
 }
-async function copy(value) {
+async function copy(value, button) {
+  if (button?.disabled) return;
+  const label = button ? (button.dataset.copyLabel ??= button.textContent) : '';
+  if (button) {
+    clearTimeout(Number(button.dataset.copyTimer));
+    button.disabled = true;
+    button.textContent = 'Copying…';
+  }
   try {
     await navigator.clipboard.writeText(value);
     toast('Link copied.');
+    if (button) {
+      button.textContent = 'Link copied';
+      button.dataset.copyTimer = setTimeout(() => { button.textContent = label; }, 2300);
+    }
   } catch {
     if (dialog.open) dialog.close();
     dialog.innerHTML = `<header class="panel-head"><h2>Copy auction link</h2>${btn('Close','close','tiny')}</header><div class="dialog-content"><label class="control">Select and copy the link<input id="copy-value" readonly value="${esc(value)}"></label></div>`;
     dialog.showModal();
     $('copy-value').select();
+    if (button) button.textContent = label;
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 const csvCell = (value) => {
@@ -743,7 +758,7 @@ async function imageValue(data, name, previous='') {
   } finally { bitmap.close(); }
 }
 function confirmAction(action, target, title, info) {
-  openForm(title,'confirm',`<p class="wide">${esc(info)}</p><input type="hidden" name="action" value="${action}"><input type="hidden" name="target" value="${esc(target)}"><input type="hidden" name="revision" value="${state.revision}">`,'Confirm');
+  openForm(title,'confirm',`<p class="wide">${esc(info)}</p><p class="wide small" role="status" data-action-status hidden></p><input type="hidden" name="action" value="${action}"><input type="hidden" name="target" value="${esc(target)}"><input type="hidden" name="revision" value="${state.revision}">`,'Confirm');
 }
 const handlers = {
   home:()=>location.href='/?new=1',
@@ -764,11 +779,11 @@ const handlers = {
   editPlayer: target=>playerForm(playerFor(target)),
   addTeam:()=>teamForm(),
   editTeam: target=>teamForm(teamFor(target)),
-  copyTeam: target=>copy(link('team',teamFor(target))),
-  copyDisplay:()=>copy(link('display')),
-  copyRegister:()=>copy(link('register')),
+  copyTeam:(target, button)=>copy(link('team',teamFor(target)), button),
+  copyDisplay:(target, button)=>copy(link('display'), button),
+  copyRegister:(target, button)=>copy(link('register'), button),
   toggleRegistration:()=>command('registration',{open:!state.registration.open},state.registration.open ? 'Registration closed.' : 'Registration opened.'),
-  copyHost:()=>copy(link('host')),
+  copyHost:(target, button)=>copy(link('host'), button),
   start:target=>command('start',{playerId:target},'Lot opened.'),
   sold:target=>confirmAction('sold',target,'Mark player sold',`Award ${playerFor(target).name} to ${teamFor(state.currentBid.teamId).name} for ${state.currentBid.amount.toLocaleString()} ${state.settings.currency}?`),
   hold:target=>confirmAction('hold',target,'Hold player','Return this player to the queue? A reopened lot starts with fresh bidding.'),
@@ -821,9 +836,9 @@ function navigate(view) {
 }
 document.addEventListener('click',event=>{
   const target=event.target.closest('button');
-  if (!target || target.disabled) return;
+  if (!target || target.disabled || busy) return;
   if (target.dataset.page) navigate(target.dataset.page);
-  if (target.dataset.action) handlers[target.dataset.action]?.(target.dataset.id);
+  if (target.dataset.action) handlers[target.dataset.action]?.(target.dataset.id, target);
 });
 content.addEventListener('keydown',event=>{
   // Enter in the amount box must not bid for whichever team button happens to come first.
@@ -853,6 +868,18 @@ document.addEventListener('submit',async event=>{
   if (busy || form.dataset.sending) return;
   form.dataset.sending = 'true';
   const data=new FormData(form);
+  const submit = event.submitter ?? form.querySelector('button[type=submit], button:not([type])');
+  const label = submit?.innerHTML;
+  const status = form.querySelector('[data-action-status]');
+  if (submit) {
+    submit.disabled = true;
+    submit.textContent = formId === 'bid-form' ? 'Placing bid…' : 'Working…';
+  }
+  let confirmationFailed = false;
+  if (status) {
+    status.hidden = false;
+    status.textContent = data.get('action') === 'resetPlayer' ? 'Returning player to the unbid pool…' : 'Applying change…';
+  }
   try {
     if (formId==='login-form') {
       await request('/api/account/login', { method:'POST', secret:null, body:{ username:data.get('username'), password:data.get('password') } });
@@ -891,11 +918,23 @@ document.addEventListener('submit',async event=>{
         if (revision !== state.revision) {
           dialog.close();
           toast('The auction changed. Review the current lot and confirm again.',true);
-        } else await command(values.action,{playerId:values.target,teamId:values.target,revision},'Auction updated.');
+        } else {
+          const message = values.action === 'resetPlayer' ? 'Player returned to the unbid pool.' : 'Auction updated.';
+          confirmationFailed = !(await command(values.action,{playerId:values.target,teamId:values.target,revision},message));
+          if (confirmationFailed && status) status.textContent = $('toast').textContent;
+        }
       }
     }
   } catch (error) { toast(error.message,true); }
-  finally { delete form.dataset.sending; }
+  finally {
+    delete form.dataset.sending;
+    if (submit?.isConnected) {
+      submit.disabled = false;
+      submit.innerHTML = label;
+      if (formId === 'bid-form') updateBidLabels();
+    }
+    if (status?.isConnected) status.hidden = !confirmationFailed;
+  }
 });
 dialog.addEventListener('close',()=>{ if(updatePending && !editing && !busy) render(); });
 if (params.has('settings') && token && !teamKey) page='Settings';
