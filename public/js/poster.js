@@ -198,7 +198,7 @@ export async function soldPoster(state, result, { title = 'SOLD!' } = {}) {
   const name = player?.name || 'Player';
   fit(ctx, name, WIDTH - 120, 88, 850, 40);
   ctx.fillText(name, WIDTH / 2, 984);
-  const sub = [player?.icon && '★ ICON PLAYER', player?.club, player?.place, player?.battingStyle, player?.bowlingStyle].filter(Boolean).join('  ·  ');
+  const sub = player?.place?.trim() || '';
   if (sub) {
     ctx.fillStyle = 'rgba(255,255,255,.7)';
     fit(ctx, sub, WIDTH - 140, 36, 600, 20);
