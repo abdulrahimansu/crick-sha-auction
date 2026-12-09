@@ -79,6 +79,7 @@ const roleOf = (p, team) => p.icon ? 'Icon' : team?.captain === p.id ? 'Captain'
 // The captain can still be chosen after the host has finished the auction.
 const canCaptain = () => state?.role === 'host' && (!state.locked || state.completed);
 const iconCandidates = () => state.players.filter(p => p.status !== 'Sold' && p.id !== state.activePlayer);
+const captainCandidates = () => state.players.filter(p => p.status === 'Available' && !p.soldTo && !p.icon && p.id !== state.activePlayer);
 function canSetIcon(team) {
   const squad = roster(team), s = state.settings;
   return s.iconLimit > 0 && squad.filter(p => p.icon).length < s.iconLimit && squad.length < s.rosterSize && iconCandidates().length > 0;
@@ -86,7 +87,8 @@ function canSetIcon(team) {
 const rolePill = (p, team) => p.icon ? ' ' + badge('★ ICON','icon') : team.captain === p.id ? ' ' + badge('CAPTAIN','Held') : '';
 function squadActions(p, team) {
   const parts = [];
-  if (canCaptain() && !p.icon) parts.push(team.captain === p.id ? btn('Remove captain','clearCaptain','tiny',p.id) : btn('Make captain','makeCaptain','tiny',p.id));
+  const assignedCaptain = playerFor(team.captain)?.preassignedCaptain;
+  if (canCaptain() && !p.icon && (!assignedCaptain || (host() && team.captain === p.id))) parts.push(team.captain === p.id ? btn('Remove captain','clearCaptain','tiny',p.id) : btn('Make captain','makeCaptain','tiny',p.id));
   if (host() && p.assigned) parts.push(btn('Remove icon','resetPlayer','tiny rose',p.id));
   if (host() && state.kind === 'tournament') parts.push(btn('Remove','removePlayer','tiny rose',p.id));
   return parts.length ? `<div class="row-actions">${parts.join('')}</div>` : '';
@@ -324,7 +326,7 @@ function auctionBanner() {
 }
 
 function dashboard() {
-  const sold = state.players.filter(player => player.status === 'Sold');
+  const sold = state.players.filter(player => player.status === 'Sold' && !player.preassignedCaptain);
   const stats = [
     ['◈', 'Teams', `${state.teams.length} / ${state.settings.teamCount}`],
     ['♙', 'Player pool', `${state.players.length} / ${state.settings.playerCount}`],
@@ -647,6 +649,25 @@ function imageField(label,name,prev) {
   return `<div class="wide"><label class="control">${label}<input name="${name}" type="file" accept="image/*"></label>${prev ? `<label class="small"><input type="checkbox" name="removeImage"> Remove current image</label>` : ''}</div>`;
 }
 
+function teamRoles() {
+  const teams = state.teams.map(team => {
+    const squad = roster(team);
+    const icons = squad.filter(player => player.icon);
+    const captain = playerFor(team.captain);
+    const assignCaptain = !captain && squad.length < state.settings.rosterSize && captainCandidates().length > 0;
+    return `<div class="queue-line"><div class="grow"><strong>${esc(team.name)}</strong>
+      <small>Icon players · ${icons.length ? icons.map(player => esc(player.name)).join(', ') : 'Unassigned'}</small>
+      <small>Captain · ${captain ? esc(captain.name) + ' (C)' : 'Unassigned'}</small></div>
+      <div class="actions">
+        ${icons.filter(player => player.assigned).map(player => btn('Remove icon','resetPlayer','tiny',player.id)).join('')}
+        ${btn('Assign icon','setIcon','tiny',team.id,!canSetIcon(team))}
+        ${captain ? btn('Remove captain','clearCaptain','tiny',captain.id) : btn('Assign captain','assignCaptain','tiny',team.id,!assignCaptain)}
+      </div></div>`;
+  }).join('');
+  return panel('Icon players and captains', '<p class="muted small">Assign players directly to a team before bidding. Each assignment uses a roster slot and costs the team nothing.</p>' +
+    (teams || empty('Add teams and players before assigning roles.')));
+}
+
 function settings() {
   const s = state.settings;
   const numberField = (label,name,min,max) => field(label,name,s[name],'number',{required:true,min,max});
@@ -666,7 +687,7 @@ function settings() {
       numberField('Max players per team','rosterSize',1,500)+numberField('Max icon players per team','iconLimit',0,500))}
     ${panel('Auction pricing', numberField('Budget per team','budget',1,1e9)+numberField('Player base price','basePrice',1,1e9)+
       numberField('Icon player base price','iconBasePrice',1,1e9)+numberField('Minimum bid increment','increment',1,1e9))}`}
-    <button class="btn primary">Save settings</button></form>`;
+    <button class="btn primary">Save settings</button></form>${state.kind === 'tournament' ? '' : teamRoles()}`;
 }
 
 function renderViewer() {
@@ -680,7 +701,7 @@ function renderViewer() {
   const latestSale = sales.find(row => row.status === 'Sold');
   const squads = state.teams.map(team => {
     const players = squadOf(team);
-    const rows = players.map(player => `<div class="squad-row">${avatar(player)}<div class="grow"><strong>${esc(player.name)}</strong><small>${esc(styles(player))}</small></div><span class="price">${player.assigned ? 'Icon' : money(player.soldFor)}</span></div>`).join('');
+    const rows = players.map(player => `<div class="squad-row">${avatar(player)}<div class="grow"><strong>${esc(player.name)}</strong><small>${esc(styles(player))}</small></div><span class="price">${player.preassignedCaptain ? 'Captain (C)' : player.assigned ? 'Icon' : money(player.soldFor)}</span></div>`).join('');
     const budget = `${money(spent(team))} spent · ${money(state.settings.budget - spent(team))} remaining`;
     return panel(esc(team.name), `<p class="small muted">${budget}</p>${rows || empty('No players acquired yet.')}`, teamMark(team));
   }).join('');
@@ -763,6 +784,14 @@ function iconForm(team) {
   const option = (p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.icon ? ' ★' : ''}${p.club || p.place ? ' - ' + esc([p.club, p.place].filter(Boolean).join(', ')) : ''}</option>`;
   openForm(`Set icon player for ${team.name}`, 'icon',
     `<input type="hidden" name="teamId" value="${esc(team.id)}"><label class="control wide">Player<select name="playerId" required><option value="">Choose a player</option>${list.map(option).join('')}</select></label><p class="wide small muted">The icon joins this team at no cost (the team budget is not used) and is listed first in the squad. Players already marked as icons are shown first.</p>`, 'Set icon');
+}
+function captainForm(team) {
+  if (!team) return;
+  const list = captainCandidates().sort((a, b) => a.name.localeCompare(b.name));
+  openForm(`Assign captain for ${team.name}`, 'captain',
+    `<input type="hidden" name="teamId" value="${esc(team.id)}"><label class="control wide">Player
+      <select name="playerId" required><option value="">Choose a player</option>${list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.club || p.place ? ' - ' + esc([p.club, p.place].filter(Boolean).join(', ')) : ''}</option>`).join('')}</select></label>
+      <p class="wide small muted">The captain joins this team directly and is excluded from bidding.</p>`, 'Assign captain');
 }
 function teamForm(team) {
   openForm(team ? 'Edit team' : 'Add team','team',
@@ -1061,7 +1090,13 @@ const handlers = {
   squadTemplate:()=>{ saveBlob(buildXlsx([squadTemplate()]),'squad-template.xlsx'); toast('Template downloaded.'); },
   setIcon: target=>iconForm(teamFor(target)),
   makeCaptain: target=>{ const p = playerFor(target); if (p) command('setCaptain',{teamId:p.soldTo,playerId:p.id},'Captain set.'); },
-  clearCaptain: target=>{ const p = playerFor(target); if (p) command('setCaptain',{teamId:p.soldTo,playerId:''},'Captain removed.'); },
+  assignCaptain: target=>captainForm(teamFor(target)),
+  clearCaptain: target=>{
+    const p = playerFor(target);
+    if (!p) return;
+    if (p.preassignedCaptain) confirmAction('resetPlayer',target,'Remove assigned captain',`Return ${p.name} to the player pool and free the team’s captain slot?`);
+    else command('setCaptain',{teamId:p.soldTo,playerId:''},'Captain removed.');
+  },
   editTeam: target=>teamForm(teamFor(target)),
   copyTeam:(target, button)=>copy(link('team',teamFor(target)), button),
   copyDisplay:(target, button)=>copy(link('display'), button),
@@ -1226,6 +1261,8 @@ document.addEventListener('submit',async event=>{
         pendingRows = null;
       } else if (type==='icon') {
         await command('setIcon',{teamId:values.teamId,playerId:values.playerId},'Icon player set.');
+      } else if (type==='captain') {
+        await command('assignCaptain',{teamId:values.teamId,playerId:values.playerId},'Captain assigned without bidding.');
       } else if (type==='confirm') {
         const revision = Number(values.revision);
         if (revision !== state.revision) {

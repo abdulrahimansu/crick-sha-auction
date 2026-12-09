@@ -242,6 +242,7 @@ function applyHostCommand(room, command) {
       need(room.activePlayer !== command.playerId, 'Close the live lot before resetting this player.');
       const resetting = room.players.find((item) => item.id === command.playerId);
       need(!!resetting, 'That player no longer exists.');
+      resetting.preassignedCaptain = false;
       resetting.status = 'Available';
       resetting.soldTo = null;
       resetting.soldFor = 0;
@@ -278,9 +279,28 @@ function applyHostCommand(room, command) {
       room.bids = room.bids.filter((bid) => bid.playerId !== player.id);
       break;
     }
+    case 'assignCaptain': {
+      const team = room.teams.find(item => item.id === command.teamId);
+      need(!!team, 'Select a team.');
+      need(!team.captain, 'Remove the current captain first.');
+      const player = room.players.find(item => item.id === command.playerId);
+      need(player?.status === 'Available' && !player.soldTo && !player.icon && room.activePlayer !== player.id,
+        'Choose an available non-icon player who is not live.');
+      need(room.players.filter(item => item.soldTo === team.id).length < settings.rosterSize,
+        "This team's roster is full.");
+      player.status = 'Sold';
+      player.soldTo = team.id;
+      player.soldFor = 0;
+      player.preassignedCaptain = true;
+      team.captain = player.id;
+      break;
+    }
     case 'setCaptain': {
       const team = room.teams.find((item) => item.id === command.teamId);
       need(!!team, 'Select a team.');
+      const previous = room.players.find(item => item.id === team.captain);
+      need(!previous?.preassignedCaptain || previous.id === command.playerId,
+        'Return the assigned captain to the player pool before changing captains.');
       if (!command.playerId) { team.captain = null; break; }
       const player = room.players.find((item) => item.id === command.playerId && item.soldTo === team.id);
       need(!!player, 'The captain must be a player in this team.');
