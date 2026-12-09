@@ -657,13 +657,15 @@ function inningsView(match, innings, idx) {
   return view;
 }
 
+const displayedOvers = match => match.fixture && !match.innings.length ? null : match.overs;
+
 function summary(doc, host) {
   const scores = (doc.innings || []).map((innings, idx) => ({
     superOver: superOverNumber(idx), team: doc.teams[innings.battingTeam].name, color: doc.teams[innings.battingTeam].color,
     runs: innings.runs, wickets: innings.wickets, overs: oversLabel(innings.balls), done: innings.done
   }));
   return {
-    id: doc._id, title: doc.title, overs: doc.overs, status: doc.status, createdAt: doc.createdAt,
+    id: doc._id, title: doc.title, overs: displayedOvers(doc), status: doc.status, createdAt: doc.createdAt,
     fixture: !!doc.fixture,
     fixtureNumber: doc.fixture?.number ?? null,
     pendingReason: doc.pendingReason ?? null,
@@ -684,7 +686,7 @@ function view(match, scorer) {
   const nextInnings = scorer && (awaitingSecondInnings || canStartSuperOver) ? inningsSetup(match, next) : null;
   const target = awaitingSecondInnings ? current.runs + 1 : current?.target ?? null;
   return {
-    id: match._id, roomId: match.roomId, title: match.title, overs: match.overs, status: match.status, seq: match.seq,
+    id: match._id, roomId: match.roomId, title: match.title, overs: displayedOvers(match), status: match.status, seq: match.seq,
     teams: match.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, players: team.players })),
     toss: match.toss ? { team: match.teams.find((team) => team.id === match.toss.winner)?.name, choice: match.toss.choice } : null,
     innings, result: match.result, potm: match.potm ? { id: match.potm, name: playerName(match, match.potm) } : null,

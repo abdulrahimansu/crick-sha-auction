@@ -619,7 +619,7 @@ function matchCard(m) {
     }).join('<span class="match-vs">VS</span>')}</div>
     <div class="match-head"><div class="match-meta">
       ${m.fixtureNumber ? `<strong class="match-number">Match ${m.fixtureNumber}</strong>` : ''}
-      <span class="small muted">${esc(m.fixtureNumber ? m.title.replace(/^Match \d+\s*·\s*/, '') : m.title)} · ${m.overs} overs</span>
+      <span class="small muted">${esc(m.fixtureNumber ? m.title.replace(/^Match \d+\s*·\s*/, '') : m.title)} · ${m.overs == null ? 'Overs to be set' : m.overs + ' overs'}</span>
     </div>${badge(m.status)}</div>
     ${scores}${m.pendingReason ? `<p class="small muted">${esc(m.pendingReason)}</p>` : ''}${m.result ? `<p class="match-result">${esc(m.result)}</p>` : ''}${m.potm ? `<p class="small">★ Player of the match: <strong>${esc(m.potm)}</strong></p>` : ''}
     <div class="actions close-actions">${actions}</div></div></article>`;

@@ -123,7 +123,7 @@ function listView() {
       || `<div class="sb-mini-line muted">${m.teams.map(t => esc(t.name)).join(' v ')}</div>`;
     return `<a class="sb-match-card" href="${esc(url.href)}">
       <div class="sb-card-top"><strong>${esc(m.title)}</strong>${statusPill(m.status)}</div>
-      <div class="sb-versus">${esc(m.teams[0].name)} <em>v</em> ${esc(m.teams[1].name)} <small>${m.overs} overs</small></div>
+      <div class="sb-versus">${esc(m.teams[0].name)} <em>v</em> ${esc(m.teams[1].name)} <small>${m.overs == null ? 'Overs to be set' : m.overs + ' overs'}</small></div>
       ${scores}
       ${m.result ? `<p class="sb-result-line">${esc(m.result)}</p>` : ''}
       ${m.potm ? `<p class="sb-potm-line">★ Player of the match: ${esc(m.potm)}</p>` : ''}
@@ -139,7 +139,7 @@ function hero() {
   const inn = current();
   if (!inn) {
     return `<section class="sb-hero"><div class="sb-vs">${match.teams.map(t => `<div>${teamDot(t)}<strong>${esc(t.name)}</strong></div>`).join('<em>v</em>')}</div>
-      <p class="sb-sub">${match.overs} overs a side${match.status === 'Pending' ? ' · ' + esc(match.pendingReason || 'Waiting for qualifying teams') : match.status === 'Upcoming' ? ' · match has not started' : ''}</p></section>`;
+      <p class="sb-sub">${match.overs == null ? 'Overs to be set' : match.overs + ' overs a side'}${match.status === 'Pending' ? ' · ' + esc(match.pendingReason || 'Waiting for qualifying teams') : match.status === 'Upcoming' ? ' · match has not started' : ''}</p></section>`;
   }
   const second = inn.index % 2 === 1 ? inn : null;
   const first = second ? match.innings[inn.index - 1] : inn;
@@ -296,7 +296,7 @@ function scorerArea() {
   const inn = current();
   if (match.status === 'Upcoming') {
     return match.fixture ? panel('Start fixture', `<form id="fixture-start-form" class="sb-form" data-draft>
-      <label class="control">Overs per innings<input name="overs" type="number" min="1" max="50" required value="${esc(draft.overs ?? match.overs)}"></label>
+      <label class="control">Overs per innings<input name="overs" type="number" min="1" max="50" required value="${esc(draft.overs ?? '')}"></label>
       <label class="control">Toss won by<select name="toss" required>${options(match.teams, draft.toss || '', 'Select toss winner')}</select></label>
       <label class="control">Elected to<select name="choice" required>${options([{ id: 'bat', name: 'Bat first' }, { id: 'bowl', name: 'Bowl first' }], draft.choice || '', 'Select decision')}</select></label>
       <button class="btn primary wide">Start scoring</button></form>
