@@ -251,90 +251,104 @@ export function orderSquad(players, team) {
   return [...players].sort((a, b) => rank(a) - rank(b) || b.soldFor - a.soldFor);
 }
 
-/** Squad poster for one team: its players, what each cost, and the budget left. */
+/** A shareable squad announcement with a photo card for each player. */
 export async function squadPoster(state, team) {
-  const s = state.settings;
   const squad = orderSquad(state.players.filter(player => player.soldTo === team.id), team);
-  const spent = squad.reduce((sum, player) => sum + player.soldFor, 0);
-  const rowHeight = 116;
-  const listTop = 640;
-  const height = Math.max(1100, listTop + Math.max(squad.length, 1) * rowHeight + 150);
-  const [logo, ...photos] = await Promise.all([loadImage(s.logo), ...squad.map(player => loadImage(player.photo))]);
+  const margin = 48;
+  const gap = 12;
+  const top = 235;
+  const rows = Math.max(1, Math.ceil(squad.length / 7));
+  const columns = Math.max(3, Math.ceil(squad.length / rows));
+  const cardWidth = Math.floor((WIDTH - 2 * margin - (columns - 1) * gap) / columns);
+  const photoHeight = Math.round(cardWidth * 1.2);
+  const cardHeight = photoHeight + 58;
+  const height = top + rows * cardHeight + (rows - 1) * gap + 102;
+  const [logo, ...photos] = await Promise.all([
+    loadImage(state.settings.logo),
+    ...squad.map(player => loadImage(player.photo)),
+  ]);
+
   const canvas = newCanvas(height);
   const ctx = canvas.getContext('2d');
   background(ctx, height, team.color);
-  header(ctx, state, logo);
+  teamMark(ctx, team, margin, 75, 90);
+  if (logo) {
+    const scale = Math.min(90 / logo.width, 90 / logo.height);
+    ctx.drawImage(logo, WIDTH - margin - 45 - logo.width * scale / 2, 120 - logo.height * scale / 2, logo.width * scale, logo.height * scale);
+  }
 
-  teamMark(ctx, team, WIDTH / 2 - 90, 200, 180);
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffffff';
-  fit(ctx, team.name, WIDTH - 120, 92, 900, 40);
-  ctx.fillText(team.name, WIDTH / 2, 470);
-  ctx.fillStyle = 'rgba(255,255,255,.65)';
-  setFont(ctx, 30, 700);
-  spacing(ctx, '6px');
-  ctx.fillText('OFFICIAL SQUAD', WIDTH / 2, 520);
+  ctx.fillStyle = '#f5d899';
+  const tournament = (state.settings.name || 'Tournament').toUpperCase();
+  fit(ctx, tournament, 700, 30, 800, 16);
+  ctx.fillText(tournament, WIDTH / 2, 67, 700);
+  ctx.fillStyle = '#fff';
+  const teamName = team.name.toUpperCase();
+  fit(ctx, teamName, 700, 76, 900, 28);
+  ctx.fillText(teamName, WIDTH / 2, 137, 700);
+  ctx.fillStyle = '#cbd5e1';
+  setFont(ctx, 22, 750);
+  spacing(ctx, '4px');
+  ctx.fillText('orderSquad(state.players.filter(player => player.soldTo === team.id), team) ANNOUNCEMENT', WIDTH / 2, 175);
   spacing(ctx, '0px');
-
-  const stats = [
-    ['PLAYERS', `${squad.length} / ${s.rosterSize}`],
-    ['SPENT', moneyText(state, spent)],
-    ['BUDGET LEFT', moneyText(state, s.budget - spent)]
-  ];
-  stats.forEach(([label, value], index) => {
-    const x = 60 + index * 330;
-    roundRect(ctx, x, 548, 300, 66, 18);
-    ctx.fillStyle = rgba(team.color, 0.2);
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255,255,255,.6)';
-    setFont(ctx, 17, 700);
-    ctx.fillText(label, x + 150, 570);
-    ctx.fillStyle = '#ffffff';
-    fit(ctx, value, 270, 28, 850, 16);
-    ctx.fillText(value, x + 150, 602);
-  });
+  ctx.fillStyle = rgba(team.color, 0.7);
+  ctx.fillRect(margin, 204, WIDTH - 2 * margin, 2);
 
   if (!squad.length) {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255,255,255,.55)';
-    setFont(ctx, 40, 600);
-    ctx.fillText('No players acquired yet', WIDTH / 2, listTop + 80);
+    ctx.fillStyle = '#cbd5e1';
+    setFont(ctx, 28, 700);
+    ctx.fillText('No players acquired yet', WIDTH / 2, top + 60);
   }
   squad.forEach((player, index) => {
-    const y = listTop + index * rowHeight;
-    roundRect(ctx, 60, y, 960, rowHeight - 14, 24);
-    ctx.fillStyle = 'rgba(255,255,255,.07)';
-    ctx.fill();
-    // photo
+    const row = Math.floor(index / columns);
+    const rowCount = Math.min(columns, squad.length - row * columns);
+    const rowWidth = rowCount * cardWidth + (rowCount - 1) * gap;
+    const x = Math.round((WIDTH - rowWidth) / 2) + index % columns * (cardWidth + gap);
+    const y = top + row * (cardHeight + gap);
+    const captain = team.captain === player.id;
+    const image = photos[index];
+
     ctx.save();
-    roundRect(ctx, 76, y + 8, 82, 82, 18);
+    roundRect(ctx, x, y, cardWidth, cardHeight, 12);
     ctx.clip();
-    if (photos[index]) drawCover(ctx, photos[index], 76, y + 8, 82, 82);
+    ctx.fillStyle = '#111d34';
+    ctx.fillRect(x, y, cardWidth, cardHeight);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, cardWidth, photoHeight);
+    ctx.clip();
+    if (image) drawCover(ctx, image, x, y, cardWidth, photoHeight);
     else {
-      ctx.fillStyle = '#4a3480';
-      ctx.fillRect(76, y + 8, 82, 82);
-      ctx.fillStyle = '#eee0ff';
+      ctx.fillStyle = rgba(team.color, 0.45);
+      ctx.fillRect(x, y, cardWidth, photoHeight);
+      ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
-      setFont(ctx, 34, 850);
-      ctx.fillText(initials(player.name), 117, y + 62);
+      setFont(ctx, cardWidth * 0.32, 850);
+      ctx.fillText(initials(player.name), x + cardWidth / 2, y + photoHeight * 0.58);
     }
     ctx.restore();
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#ffffff';
-    const label = (player.icon ? '★ ' : '') + player.name + (team.captain === player.id ? '  (C)' : '');
-    fit(ctx, label, 540, 38, 800, 22);
-    ctx.fillText(label, 176, y + 46);
-    ctx.fillStyle = 'rgba(255,255,255,.6)';
-    const role = player.icon ? 'ICON' : team.captain === player.id ? 'CAPTAIN' : '';
-    const detail = [role, player.club, player.place, player.battingStyle, player.bowlingStyle].filter(Boolean).join('  ·  ');
-    fit(ctx, detail, 540, 26, 600, 16);
-    ctx.fillText(detail, 176, y + 82);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#50e3aa';
-    const price = player.assigned ? 'ICON' : moneyText(state, player.soldFor);
-    fit(ctx, price, 250, 40, 850, 20);
-    ctx.fillText(price, 996, y + 64);
+
+    if (captain) {
+      roundRect(ctx, x + 8, y + 8, 42, 30, 7);
+      ctx.fillStyle = '#f5d899';
+      ctx.fill();
+      ctx.fillStyle = '#131b2e';
+      ctx.textAlign = 'center';
+      setFont(ctx, 18, 900);
+      ctx.fillText('(C)', x + 29, y + 29);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    const name = player.name;
+    const nameWidth = cardWidth - 18;
+    fit(ctx, name, nameWidth, 23, 800, 14);
+    ctx.fillText(name, x + cardWidth / 2, y + photoHeight + 36, nameWidth);
+    ctx.restore();
+
+    roundRect(ctx, x, y, cardWidth, cardHeight, 12);
+    ctx.strokeStyle = captain ? '#f5d899' : 'rgba(203,213,225,.5)';
+    ctx.lineWidth = captain ? 3 : 1.5;
+    ctx.stroke();
   });
 
   footer(ctx, state, height);
