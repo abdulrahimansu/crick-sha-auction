@@ -91,7 +91,25 @@ function restore(innings, saved) {
   Object.assign(innings, saved, { events });
 }
 
-const targetOf = (match) => (match.innings.length > 1 || match.innings[0]?.done ? match.innings[0].runs + 1 : null);
+const targetFor = (match, idx) => idx % 2 === 1 ? match.innings[idx - 1].runs + 1 : null;
+const oversFor = (match, idx) => idx >= 2 ? 1 : match.overs;
+const superOverNumber = (idx) => Math.floor(idx / 2);
+
+function inningsSetup(match, idx) {
+  const previous = match.innings[idx - 1];
+  const battingTeam = match.innings[idx]?.battingTeam ?? (idx % 2 === 0 ? previous.battingTeam : 1 - previous.battingTeam);
+  const past = match.innings.slice(2, idx);
+  const dismissed = past.filter(inn => inn.battingTeam === battingTeam)
+    .flatMap(inn => Object.keys(inn.batters).filter(id => inn.batters[id].out));
+  const priorPairStart = idx - idx % 2 - 2;
+  const prior = priorPairStart >= 2 ? match.innings.slice(priorPairStart, priorPairStart + 2)
+    .find(inn => inn.battingTeam === battingTeam) : null;
+  return {
+    battingTeam,
+    batters: match.teams[battingTeam].players.filter(p => !dismissed.includes(p.id)),
+    bowlers: match.teams[1 - battingTeam].players.filter(p => !prior || !prior.bowlers[p.id])
+  };
+}
 
 // ---- Public operations -------------------------------------------------------------------------
 
@@ -167,9 +185,11 @@ function apply(match, cmd) {
   const action = text(cmd.action);
   switch (action) {
     case 'start': return startMatch(match, cmd);
-    case 'startInnings': return startSecondInnings(match, cmd);
+    case 'startInnings': return startFollowingInnings(match, cmd);
+    case 'startSuperOver': return startFollowingInnings(match, cmd, true);
     case 'abandon': return abandon(match, cmd);
     case 'potm': return setPlayerOfMatch(match, cmd);
+    case 'autoPotm': return setAutomaticPlayerOfMatch(match);
     default: break;
   }
   const idx = match.innings.length - 1;
@@ -207,26 +227,90 @@ function startMatch(match, cmd) {
   match.innings.push(newInnings(battingTeam, striker, nonStriker, bowler));
 }
 
-function startSecondInnings(match, cmd) {
-  need(match.status === 'Live' && match.innings.length === 1 && match.innings[0].done, 'The first innings is not finished yet.');
-  const battingTeam = 1 - match.innings[0].battingTeam;
-  const { striker, nonStriker, bowler } = checkOpeners(match, battingTeam, cmd);
-  match.innings.push(newInnings(battingTeam, striker, nonStriker, bowler));
+function startFollowingInnings(match, cmd, superOver = false) {
+  const idx = match.innings.length;
+  const previous = match.innings[idx - 1];
+  if (superOver) {
+    need(idx >= 2 && idx % 2 === 0 && match.status === 'Finished' &&
+      match.result?.type === 'tie' && !match.result.superOverAbandoned, 'A Super Over requires a completed tie.');
+  } else {
+    need(match.status === 'Live' && idx % 2 === 1 && previous?.done, 'The first innings is not finished yet.');
+  }
+  const setup = inningsSetup(match, idx);
+  const { striker, nonStriker, bowler } = checkOpeners(match, setup.battingTeam, cmd);
+  need(setup.batters.some(p => p.id === striker) && setup.batters.some(p => p.id === nonStriker),
+    'Batters dismissed in a previous Super Over are ineligible.');
+  need(setup.bowlers.some(p => p.id === bowler), 'The bowler from the previous Super Over is ineligible.');
+  match.innings.push(newInnings(setup.battingTeam, striker, nonStriker, bowler));
+  match.status = 'Live';
+  match.result = null;
+  match.potm = null;
 }
 
 function abandon(match, cmd) {
   need(match.status !== 'Finished', 'This match is already finished.');
   match.status = 'Finished';
-  match.result = { text: text(cmd.text).trim().slice(0, 120) || 'Match abandoned', winner: null, type: 'none' };
+  match.result = match.innings.length > 2
+    ? { text: 'Match tied · Super Over abandoned', winner: null, type: 'tie', superOverAbandoned: true }
+    : { text: text(cmd.text).trim().slice(0, 120) || 'Match abandoned', winner: null, type: 'none' };
   for (const innings of match.innings) {
     innings.done = true; innings.needBatter = null; innings.needBowler = false;
   }
 }
 
+// Rank recorded contributions from the winning team. Pace and economy bonuses are bounded
+// so a short cameo cannot outweigh a much larger contribution by itself.
+function recommendPlayerOfMatch(match) {
+  if (match.status !== 'Finished' || !match.result?.winner) return null;
+  const winner = match.teams.find(team => team.id === match.result.winner);
+  if (!winner) return null;
+  const players = new Map(winner.players.map(player => [
+    player.id, { id: player.id, name: player.name, runs: 0, wickets: 0, dismissals: 0, points: 0 }
+  ]));
+
+  for (const innings of match.innings) {
+    const pace = innings.balls ? innings.runs / innings.balls : 0;
+    for (const [id, batter] of Object.entries(innings.batters)) {
+      const player = players.get(id);
+      if (player) {
+        player.runs += batter.runs;
+        player.points += batter.runs;
+        if (batter.balls >= 6) player.points += Math.min(10, Math.max(0, Math.floor(batter.runs - pace * batter.balls)));
+      }
+      const out = batter.out;
+      const fielder = players.get(out?.fielder);
+      if (fielder && ['caught', 'stumped', 'runout'].includes(out.kind)) {
+        fielder.dismissals++;
+        fielder.points += 8;
+      }
+    }
+    for (const [id, bowler] of Object.entries(innings.bowlers)) {
+      const player = players.get(id);
+      if (!player) continue;
+      player.wickets += bowler.wickets;
+      player.points += 20 * bowler.wickets;
+      if (bowler.balls >= 6) player.points += Math.min(10, Math.max(0, Math.floor(pace * bowler.balls - bowler.runs)));
+    }
+  }
+
+  const ranked = [...players.values()].filter(player => player.points > 0);
+  ranked.sort((a, b) => b.points - a.points ||
+    b.wickets - a.wickets || b.runs - a.runs ||
+    a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return ranked[0] ?? null;
+}
+
+function setAutomaticPlayerOfMatch(match) {
+  const pick = recommendPlayerOfMatch(match);
+  need(!!pick, 'Automatic selection needs a winning team with recorded performances.');
+  match.potm = pick.id;
+}
+
 function setPlayerOfMatch(match, cmd) {
   need(match.status === 'Finished', 'Choose the player of the match once the match is finished.');
   if (!cmd.playerId) { match.potm = null; return; }
-  need(teamIndexOfPlayer(match, cmd.playerId) >= 0, 'Choose a player from one of the two teams.');
+  const winner = match.teams.find(team => team.id === match.result?.winner);
+  need(winner?.players.some(player => player.id === text(cmd.playerId)), 'Choose a player from the winning team.');
   match.potm = text(cmd.playerId);
 }
 
@@ -304,8 +388,10 @@ function scoreBall(match, innings, idx, cmd) {
   innings.freeHit = type === 'noball' ? true : legal ? false : innings.freeHit;
 
   const squadSize = match.teams[innings.battingTeam].players.length;
-  const target = idx === 1 ? match.innings[0].runs + 1 : null;
-  const finished = innings.wickets >= squadSize - 1 || innings.balls >= match.overs * 6 || (target !== null && innings.runs >= target);
+  const target = targetFor(match, idx);
+  const eligibleBatters = idx >= 2 ? inningsSetup(match, idx).batters.length : squadSize;
+  const wicketLimit = idx >= 2 ? Math.min(2, eligibleBatters - 1) : squadSize - 1;
+  const finished = innings.wickets >= wicketLimit || innings.balls >= oversFor(match, idx) * 6 || (target !== null && innings.runs >= target);
   if (finished) {
     innings.done = true;
     innings.needBatter = null;
@@ -326,14 +412,18 @@ function scoreBall(match, innings, idx, cmd) {
         bye: plural(runs, 'bye'), legbye: plural(runs, 'leg bye') }[type];
   record(innings, 'ball', label, `${oversLabel(innings.balls)}  ${who}, ${what}`, before, Math.floor(ballsBefore / 6));
 
-  if (innings.done && idx === 1) finishMatch(match);
+  if (innings.done && idx % 2 === 1) finishMatch(match, idx);
 }
 
-function finishMatch(match) {
-  const [first, second] = match.innings;
+function finishMatch(match, idx) {
+  const first = match.innings[idx - 1], second = match.innings[idx];
   const firstTeam = match.teams[first.battingTeam], secondTeam = match.teams[second.battingTeam];
   let result;
-  if (second.runs > first.runs) {
+  if (idx >= 3) {
+    const winner = second.runs === first.runs ? null : second.runs > first.runs ? secondTeam : firstTeam;
+    result = winner ? { text: `${winner.name} won the Super Over`, winner: winner.id, type: 'superOver' }
+      : { text: 'Super Over tied', winner: null, type: 'tie' };
+  } else if (second.runs > first.runs) {
     const left = secondTeam.players.length - 1 - second.wickets;
     result = { text: `${secondTeam.name} won by ${plural(left, 'wicket')}`, winner: secondTeam.id, type: 'wickets' };
   } else if (second.runs < first.runs) {
@@ -348,6 +438,8 @@ function pickBatter(match, innings, cmd) {
   const id = text(cmd.playerId);
   need(match.teams[innings.battingTeam].players.some((p) => p.id === id), `Choose a player from ${match.teams[innings.battingTeam].name}.`);
   need(!innings.batters[id], 'That player has already batted.');
+  const idx = match.innings.length - 1;
+  need(idx < 2 || inningsSetup(match, idx).batters.some(p => p.id === id), 'This batter was dismissed in a previous Super Over.');
   const before = snapshot(innings);
   innings.batters[id] = blankBatter();
   innings.order.push(id);
@@ -378,16 +470,17 @@ function swapStrike(match, innings) {
 
 function endInnings(match, innings, idx) {
   need(match.status === 'Live' && !innings.done, 'This innings is already finished.');
+  need(idx < 2, 'Score the Super Over to completion or abandon it.');
   const before = snapshot(innings);
   innings.done = true;
   innings.needBatter = null;
   innings.needBowler = false;
   record(innings, 'end', '', 'Innings ended by the scorer', before, Math.floor(innings.balls / 6));
-  if (idx === 1) finishMatch(match);
+  if (idx % 2 === 1) finishMatch(match, idx);
 }
 
 function undo(match, innings) {
-  need(!(match.status === 'Finished' && match.result?.type === 'none'), 'An abandoned match cannot be changed.');
+  need(!(match.status === 'Finished' && (match.result?.type === 'none' || match.result?.superOverAbandoned)), 'An abandoned match cannot be changed.');
   need(innings.events.length > 0, 'There is nothing to undo.');
   const event = innings.events.pop();
   restore(innings, event.before);
@@ -413,14 +506,15 @@ function dismissal(match, out) {
 function inningsView(match, innings, idx) {
   const team = match.teams[innings.battingTeam];
   const name = (id) => playerName(match, id);
-  const maxBalls = match.overs * 6;
-  const target = idx === 1 ? match.innings[0].runs + 1 : null;
+  const maxOvers = oversFor(match, idx);
+  const maxBalls = maxOvers * 6;
+  const target = targetFor(match, idx);
   const lastBall = [...innings.events].reverse().find((event) => event.k === 'ball');
   const overIndex = lastBall ? lastBall.over : 0;
   const live = match.status === 'Live' && !innings.done;
   const view = {
-    index: idx, team: team.name, teamId: team.id, color: team.color, runs: innings.runs, wickets: innings.wickets,
-    balls: innings.balls, overs: oversLabel(innings.balls), maxOvers: match.overs, done: innings.done,
+    index: idx, superOver: superOverNumber(idx), team: team.name, teamId: team.id, color: team.color, runs: innings.runs, wickets: innings.wickets,
+    balls: innings.balls, overs: oversLabel(innings.balls), maxOvers, done: innings.done,
     runRate: rate(innings.runs, innings.balls),
     extras: { ...innings.extras, total: innings.extras.wd + innings.extras.nb + innings.extras.b + innings.extras.lb },
     batting: innings.order.map((id) => {
@@ -428,7 +522,7 @@ function inningsView(match, innings, idx) {
       return { id, name: name(id), runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes, strikeRate: strikeRate(b.runs, b.balls),
         out: dismissal(match, b.out), striker: live && id === innings.striker, nonStriker: live && id === innings.nonStriker };
     }),
-    yetToBat: team.players.filter((p) => !innings.batters[p.id]).map((p) => ({ id: p.id, name: p.name })),
+    yetToBat: (idx >= 2 ? inningsSetup(match, idx).batters : team.players).filter((p) => !innings.batters[p.id]).map((p) => ({ id: p.id, name: p.name })),
     bowling: Object.entries(innings.bowlers).map(([id, b]) => ({
       id, name: name(id), overs: oversLabel(b.balls), runs: b.runs, wickets: b.wickets, economy: rate(b.runs, b.balls), wides: b.wd, noBalls: b.nb,
       current: live && id === innings.bowler })),
@@ -450,8 +544,8 @@ function inningsView(match, innings, idx) {
 }
 
 function summary(doc, host) {
-  const scores = (doc.innings || []).map((innings) => ({
-    team: doc.teams[innings.battingTeam].name, color: doc.teams[innings.battingTeam].color,
+  const scores = (doc.innings || []).map((innings, idx) => ({
+    superOver: superOverNumber(idx), team: doc.teams[innings.battingTeam].name, color: doc.teams[innings.battingTeam].color,
     runs: innings.runs, wickets: innings.wickets, overs: oversLabel(innings.balls), done: innings.done
   }));
   return {
@@ -465,15 +559,21 @@ function summary(doc, host) {
 
 function view(match, scorer) {
   const innings = match.innings.map((item, idx) => inningsView(match, item, idx));
-  const current = innings.length ? innings[innings.length - 1] : null;
+  const current = innings.at(-1);
+  const next = innings.length;
+  const awaitingSecondInnings = match.status === 'Live' && next % 2 === 1 && current.done;
+  const canStartSuperOver = match.status === 'Finished' && next >= 2 && next % 2 === 0 &&
+    match.result?.type === 'tie' && !match.result.superOverAbandoned;
+  const nextInnings = scorer && (awaitingSecondInnings || canStartSuperOver) ? inningsSetup(match, next) : null;
+  const target = awaitingSecondInnings ? current.runs + 1 : current?.target ?? null;
   return {
     id: match._id, roomId: match.roomId, title: match.title, overs: match.overs, status: match.status, seq: match.seq,
     teams: match.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, players: team.players })),
     toss: match.toss ? { team: match.teams.find((team) => team.id === match.toss.winner)?.name, choice: match.toss.choice } : null,
     innings, result: match.result, potm: match.potm ? { id: match.potm, name: playerName(match, match.potm) } : null,
     canScore: scorer,
-    awaitingSecondInnings: match.status === 'Live' && match.innings.length === 1 && match.innings[0].done,
-    target: targetOf(match),
+    potmRecommendation: scorer ? recommendPlayerOfMatch(match) : null,
+    awaitingSecondInnings, canStartSuperOver, nextInnings, target,
     headline: current ? `${current.team} ${current.runs}/${current.wickets} (${current.overs} ov)` : 'Match not started'
   };
 }
@@ -511,7 +611,7 @@ async function standings(roomId) {
     else if (result.winner === a.id) { rowA.W++; rowB.L++; }
     else if (result.winner === b.id) { rowB.W++; rowA.L++; }
 
-    for (const innings of doc.innings) {
+    for (const innings of doc.innings.slice(0, 2)) {
       const battingTeam = doc.teams[innings.battingTeam];
       const bowlingTeam = doc.teams[1 - innings.battingTeam];
       const allOut = innings.wickets >= battingTeam.players.length - 1;

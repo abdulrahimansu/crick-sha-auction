@@ -119,7 +119,7 @@ function listView() {
     url.searchParams.set('room', roomId);
     url.searchParams.set('match', m.id);
     if (m.scorerKey) url.hash = 'scorer=' + m.scorerKey;
-    const scores = m.scores.map(s => `<div class="sb-mini-line">${teamDot(s)}<span>${esc(s.team)}</span><strong>${s.runs}/${s.wickets}</strong><small>${esc(s.overs)} ov</small></div>`).join('')
+    const scores = m.scores.map(s => `<div class="sb-mini-line">${teamDot(s)}<span>${esc(s.team)}${s.superOver ? ' · Super Over ' + s.superOver : ''}</span><strong>${s.runs}/${s.wickets}</strong><small>${esc(s.overs)} ov</small></div>`).join('')
       || `<div class="sb-mini-line muted">${m.teams.map(t => esc(t.name)).join(' v ')}</div>`;
     return `<a class="sb-match-card" href="${esc(url.href)}">
       <div class="sb-card-top"><strong>${esc(m.title)}</strong>${statusPill(m.status)}</div>
@@ -141,8 +141,8 @@ function hero() {
     return `<section class="sb-hero"><div class="sb-vs">${match.teams.map(t => `<div>${teamDot(t)}<strong>${esc(t.name)}</strong></div>`).join('<em>v</em>')}</div>
       <p class="sb-sub">${match.overs} overs a side${match.status === 'Upcoming' ? ' · match has not started' : ''}</p></section>`;
   }
-  const first = match.innings[0];
-  const second = match.innings.length > 1 ? inn : null;
+  const second = inn.index % 2 === 1 ? inn : null;
+  const first = second ? match.innings[inn.index - 1] : inn;
   let chase = '';
   if (second && !second.done && match.status === 'Live') {
     chase = `<p class="sb-chase">${esc(second.team)} need <b>${second.need}</b> run${second.need === 1 ? '' : 's'} from <b>${second.ballsLeft}</b> ball${second.ballsLeft === 1 ? '' : 's'} · RRR <b>${fixed(second.requiredRate)}</b></p>`;
@@ -151,7 +151,7 @@ function hero() {
   }
   const stats = `<span>CRR <b>${fixed(inn.runRate)}</b></span>${inn.target ? `<span>Target <b>${inn.target}</b></span>` : ''}<span>Extras <b>${inn.extras.total}</b></span>`;
   return `<section class="sb-hero">
-    <p class="sb-eyebrow">${esc(match.title)} · ${esc(match.teams[0].name)} v ${esc(match.teams[1].name)}</p>
+    <p class="sb-eyebrow">${esc(match.title)}${inn.superOver ? ' · Super Over ' + inn.superOver : ''} · ${esc(match.teams[0].name)} v ${esc(match.teams[1].name)}</p>
     <div class="sb-main-score">${teamDot(inn)}<span class="sb-team">${esc(inn.team)}</span><span class="sb-runs-big">${inn.runs}<small>/${inn.wickets}</small></span><span class="sb-overs">${esc(inn.overs)} <small>/ ${inn.maxOvers} ov</small></span></div>
     <div class="sb-stats">${stats}</div>
     ${second ? `<p class="sb-sub">${esc(first.team)} ${first.runs}/${first.wickets} (${esc(first.overs)} ov)</p>` : ''}
@@ -178,7 +178,7 @@ function scorecard(inn, open) {
   const bat = inn.batting.map(b => `<tr><td>${esc(b.name)}${b.striker ? ' *' : ''}<small class="muted">${esc(b.out || (match.status === 'Live' && !inn.done ? (b.striker || b.nonStriker ? 'batting' : 'not out') : 'not out'))}</small></td><td><b>${b.runs}</b></td><td>${b.balls}</td><td>${b.fours}</td><td>${b.sixes}</td><td>${fixed(b.strikeRate)}</td></tr>`).join('');
   const bowl = inn.bowling.map(b => `<tr><td>${esc(b.name)}</td><td>${esc(b.overs)}</td><td>${b.runs}</td><td><b>${b.wickets}</b></td><td>${fixed(b.economy)}</td></tr>`).join('');
   const e = inn.extras;
-  return `<details class="sb-card" ${open ? 'open' : ''}><summary><span>${teamDot(inn)}${esc(inn.team)}</span><strong>${inn.runs}/${inn.wickets} <small>(${esc(inn.overs)} ov)</small></strong></summary>
+  return `<details class="sb-card" ${open ? 'open' : ''}><summary><span>${teamDot(inn)}${esc(inn.team)}${inn.superOver ? ' · Super Over ' + inn.superOver : ''}</span><strong>${inn.runs}/${inn.wickets} <small>(${esc(inn.overs)} ov)</small></strong></summary>
     <div class="table-wrap"><table class="sb-table"><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>${bat || '<tr><td colspan="6">No batters yet</td></tr>'}</tbody></table></div>
     <p class="sb-extras">Extras <b>${e.total}</b> (b ${e.b}, lb ${e.lb}, wd ${e.wd}, nb ${e.nb})</p>
     ${inn.yetToBat.length ? `<p class="small muted">Yet to bat: ${inn.yetToBat.map(p => esc(p.name)).join(', ')}</p>` : ''}
@@ -192,9 +192,17 @@ function scorecard(inn, open) {
 function potmPanel() {
   const chosen = match.potm?.id;
   if (!match.canScore) return match.potm ? `<div class="sb-potm">★ Player of the match<strong>${esc(match.potm.name)}</strong></div>` : '';
+  const winner = match.teams.find(team => team.id === match.result?.winner);
+  if (!winner) return panel('Player of the match', '<p class="small muted">A winning team is required to award Player of the Match.</p>');
   const group = (team) => `<div class="sb-potm-team"><h3>${teamDot(team)}${esc(team.name)}</h3><div class="sb-potm-list">${team.players.map(p =>
     `<button type="button" class="sb-player ${p.id === chosen ? 'chosen' : ''}" data-act="potm" data-v="${esc(p.id)}" aria-pressed="${p.id === chosen}">${esc(p.name)}</button>`).join('')}</div></div>`;
-  return panel('Player of the match', `<p class="small muted">${match.potm ? 'Tap the chosen player again to clear.' : 'Tap a player to award the match.'}</p>${match.teams.map(group).join('')}`);
+  const pick = match.potmRecommendation;
+  const automatic = pick ? `<div class="sb-potm"><span>Automatic recommendation</span>
+    <strong>${esc(pick.name)}</strong>
+    <span class="small">${pick.runs} runs · ${pick.wickets} wickets · ${pick.dismissals} fielding dismissals · ${pick.points} points</span>
+    <div><button type="button" class="btn primary" data-act="autoPotm" ${pick.id === chosen ? 'disabled' : ''}>Use automatic pick</button></div></div>`
+    : '<p class="small muted">Automatic selection is available when the winning team has recorded performances.</p>';
+  return panel('Player of the match', `${automatic}<h3>Scorer’s choice</h3><p class="small muted">${match.potm ? 'Choose another player to change the award, or tap the current player to clear it.' : 'Tap a player from the winning team to award the match.'}</p>${group(winner)}`);
 }
 
 function resultBanner() {
@@ -221,16 +229,25 @@ function startForm() {
     (match.canScore ? `<div class="actions">${button('Abandon match', 'abandon', { cls: 'subtle' })}</div>` : '');
 }
 
-function secondInningsForm() {
-  const first = match.innings[0];
-  const batting = otherTeam(first.teamId), bowling = teamById(first.teamId);
-  return panel('Start the second innings', `<p class="muted">${esc(batting.name)} need <b>${match.target}</b> runs from ${match.overs * 6} balls.</p>
-    <form id="second-form" class="sb-form" data-draft>
-    ${pick('striker', `Opening batter on strike (${esc(batting.name)})`, batting.players, 0)}
-    ${pick('nonStriker', 'Opening batter at the other end', batting.players, 1)}
-    ${pick('bowler', `Opening bowler (${esc(bowling.name)})`, bowling.players, 0)}
-    <button class="btn primary wide">Start second innings</button></form>`,
-    button('Undo last ball', 'undo', { cls: 'tiny' }));
+function followingInningsForm(startSuperOver = false) {
+  const { battingTeam, batters, bowlers } = match.nextInnings;
+  const batting = match.teams[battingTeam], bowling = match.teams[1 - battingTeam];
+  const superOver = startSuperOver ? Math.floor(match.innings.length / 2) : current().superOver;
+  const title = superOver ? `Super Over ${superOver} · ${startSuperOver ? 'Start' : 'Chase'}` : 'Start the second innings';
+  if (batters.length < 2 || !bowlers.length) {
+    return panel(title, '<p class="muted">This innings needs two eligible opening batters and one eligible bowler.</p>',
+      startSuperOver ? '' : button('Abandon Super Over', 'abandon', { cls: 'tiny' }));
+  }
+  const details = startSuperOver
+    ? `${esc(batting.name)} bat first. Each side has six legal balls or two wickets.`
+    : `${esc(batting.name)} need <b>${match.target}</b> runs from ${current().maxOvers * 6} balls.`;
+  return panel(title, `<p class="muted">${details}</p>
+    <form id="${startSuperOver ? 'super-over-form' : 'second-form'}" class="sb-form" data-draft>
+    ${pick('striker', `Opening batter on strike (${esc(batting.name)})`, batters, 0)}
+    ${pick('nonStriker', 'Opening batter at the other end', batters, 1)}
+    ${pick('bowler', `Opening bowler (${esc(bowling.name)})`, bowlers, 0)}
+    <button class="btn primary wide">${startSuperOver ? 'Start Super Over' : 'Start chase'}</button></form>`,
+    startSuperOver ? '' : button('Undo last ball', 'undo', { cls: 'tiny' }));
 }
 
 function needBatter(inn) {
@@ -271,15 +288,15 @@ function pad(inn) {
     <div class="sb-keys extras">
       ${button('Wide', 'extra', { v: 'wide', cls: 'sb-key extra' })}${button('No ball', 'extra', { v: 'noball', cls: 'sb-key extra' })}
       ${button('Bye', 'extra', { v: 'bye', cls: 'sb-key extra' })}${button('Leg bye', 'extra', { v: 'legbye', cls: 'sb-key extra' })}</div>
-    <div class="actions sb-util">${button('↶ Undo', 'undo', { cls: 'subtle', disabled: !inn.canUndo })}${button('⇄ Swap strike', 'swap', { cls: 'subtle' })}${button('End innings', 'endInnings', { cls: 'subtle' })}${button('Abandon', 'abandon', { cls: 'subtle rose' })}</div>`);
+    <div class="actions sb-util">${button('↶ Undo', 'undo', { cls: 'subtle', disabled: !inn.canUndo })}${button('⇄ Swap strike', 'swap', { cls: 'subtle' })}${inn.superOver ? '' : button('End innings', 'endInnings', { cls: 'subtle' })}${button('Abandon', 'abandon', { cls: 'subtle rose' })}</div>`);
 }
 
 function scorerArea() {
   if (!match.canScore) return '';
   const inn = current();
   if (match.status === 'Upcoming') return startForm();
-  if (match.status === 'Finished') return '';
-  if (match.awaitingSecondInnings) return secondInningsForm();
+  if (match.status === 'Finished') return match.canStartSuperOver ? followingInningsForm(true) : '';
+  if (match.awaitingSecondInnings) return followingInningsForm();
   if (!inn || inn.done) return '';
   if (inn.needBatter) return needBatter(inn);
   if (inn.needBowler) return needBowler(inn);
@@ -443,11 +460,16 @@ const ACTIONS = {
   swap: () => act({ action: 'swap' }),
   endInnings: () => { if (confirm('End this innings now? Use this only if the batting side cannot continue.')) act({ action: 'endInnings' }); },
   abandon: () => {
+    if (current()?.superOver) {
+      if (confirm('Abandon the Super Over and record a tie?')) act({ action: 'abandon' });
+      return;
+    }
     const text = prompt('Abandon the match. Add a reason for the result line (optional):', 'Match abandoned');
     if (text !== null) act({ action: 'abandon', text });
   },
   batter: (v) => act({ action: 'batter', playerId: v }),
   bowler: (v) => act({ action: 'bowler', playerId: v }),
+  autoPotm: () => act({ action: 'autoPotm' }, 'Automatic player of the match saved.'),
   potm: (v) => act({ action: 'potm', playerId: match.potm?.id === v ? '' : v }, match.potm?.id === v ? 'Player of the match cleared.' : 'Player of the match saved.'),
   copyWatch: () => copy(matchUrl(false), 'Live score link'),
   copyScorer: () => copy(matchUrl(true), 'Scorer link'),
@@ -480,7 +502,7 @@ document.addEventListener('change', (event) => {
 
 document.addEventListener('submit', async (event) => {
   const form = event.target;
-  if (!['start-form', 'second-form', 'wicket-form'].includes(form.id)) return;
+  if (!['start-form', 'second-form', 'super-over-form', 'wicket-form'].includes(form.id)) return;
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
   if (form.id === 'wicket-form') {
@@ -494,7 +516,8 @@ document.addEventListener('submit', async (event) => {
     const ok = await act({ action: 'start', tossWinner: data.toss, choice: data.choice, striker: data.striker, nonStriker: data.nonStriker, bowler: data.bowler }, 'Match started.');
     if (ok) draft = {};
   } else {
-    const ok = await act({ action: 'startInnings', striker: data.striker, nonStriker: data.nonStriker, bowler: data.bowler }, 'Second innings started.');
+    const action = form.id === 'super-over-form' ? 'startSuperOver' : 'startInnings';
+    const ok = await act({ action, striker: data.striker, nonStriker: data.nonStriker, bowler: data.bowler }, action === 'startSuperOver' ? 'Super Over started.' : 'Chase started.');
     if (ok) draft = {};
   }
 });

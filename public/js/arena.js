@@ -604,7 +604,7 @@ async function loadMatches() {
   } catch { /* the list is retried on the next tick */ }
 }
 function matchCard(m) {
-  const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
+  const scores = m.scores.map(s => `<div class="match-line"><span>${esc(s.team)}${s.superOver ? ' · Super Over ' + s.superOver : ''}</span><strong>${s.runs}/${s.wickets}</strong><small class="muted">${esc(s.overs)} ov</small></div>`).join('');
   const actions = isHostRole()
     ? `${btn(m.status === 'Finished' ? 'Open' : 'Open scorer','openMatch','tiny primary',m.id)}${btn('Copy scorer link','copyScorer','tiny',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}${state.features?.youtube !== false ? btn('Overlay designs','openThemes','tiny',m.id)+btn('Copy designs link','copyThemes','tiny',m.id) : ''}${btn('Delete','deleteMatch','tiny rose',m.id)}`
     : `${btn('Watch live','openMatch','tiny primary',m.id)}${btn('Copy live link','copyLive','tiny',m.id)}`;
