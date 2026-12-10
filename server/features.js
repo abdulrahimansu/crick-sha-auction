@@ -29,12 +29,12 @@ function requireFeature(features, key) {
 
 async function roomAccess(id) {
   if (!/^[a-f0-9]{32}$/.test(id)) throw notFound('This room does not exist.');
-  const room = await (await collection('auctions')).findOne({ _id: id }, { projection: { accountId: 1, kind: 1 } });
+  const room = await (await collection('auctions')).findOne({ _id: id }, { projection: { accountId: 1, kind: 1, 'settings.presenter': 1 } });
   if (!room) throw notFound('This room does not exist.');
   const account = room.accountId
     ? await (await collection('users')).findOne({ _id: room.accountId }, { projection: { features: 1 } })
     : null;
-  return { kind: room.kind, features: featuresOf(account) };
+  return { kind: room.kind, features: featuresOf(account), conductedBy: room.settings?.presenter ?? '' };
 }
 
 const signature = features => Object.keys(labels).map(key => Number(features[key])).join('');

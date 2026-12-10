@@ -4,6 +4,8 @@
 // (AccountController, AdminController, AuctionController, RegistrationController).
 // It uses only the plain Node request/response objects, so it runs on Vercel and in `node server/dev.js`.
 
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const { config } = require('./db');
 const { HttpError } = require('./errors');
 const sessions = require('./sessions');
@@ -205,10 +207,48 @@ async function registerRoute(req, res, parts, method) {
 // GET  /api/score/:room/:match       live score (public)
 // POST /api/score/:room/:match       score the match (scorer key or host)
 // DELETE /api/score/:room/:match     delete the match (host)
+const scoreTemplate = () => readFileSync(path.join(__dirname, '../public/score.html'), 'utf8');
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+
+async function scorePage(res, query, method) {
+  let html = scoreTemplate();
+  const roomId = query.get('room'), matchId = query.get('match');
+  if (roomId && matchId && !query.has('overlay') && !query.has('themes')) {
+    try {
+      const { features, conductedBy } = await roomAccess(roomId);
+      requireFeature(features, 'scorecard');
+      const match = await score.shareDetails(roomId, matchId);
+      const matchup = match.teams.join(' vs ');
+      const title = match.title || matchup;
+      const description = [matchup, conductedBy && `Conducted by ${conductedBy}`].filter(Boolean).join(' · ');
+      const canonical = new URL('https://www.cricksha.com/score');
+      canonical.searchParams.set('room', roomId);
+      canonical.searchParams.set('match', matchId);
+      html = html.replace(/<title>.*?<\/title>/, () => `<title>${escapeHtml(title)} · Crick Sha</title>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Crick Sha">
+  <meta property="og:title" content="${escapeHtml(title)}">
+  <meta property="og:description" content="${escapeHtml(description)}">
+  <meta property="og:url" content="${escapeHtml(canonical.href)}">
+  <meta property="og:image" content="https://www.cricksha.com/images/stadium.jpg">
+  <meta name="description" content="${escapeHtml(description)}">
+  <meta name="twitter:card" content="summary_large_image">`);
+    } catch (error) {
+      if (!(error instanceof HttpError)) console.error(error);
+      // The score page can still load and show the API's current availability message.
+    }
+  }
+  res.statusCode = 200;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(method === 'HEAD' ? undefined : html);
+}
+
 async function scoreRoute(req, res, parts, method, query) {
   const [, roomId, matchId] = parts; // parts[0] === 'score'
   if (!roomId) return send(res, 404, { error: 'Not found.' });
-  const { features } = await roomAccess(roomId);
+  const { features, conductedBy } = await roomAccess(roomId);
   requireFeature(features, 'scorecard');
   if (query.get('view') === 'youtube') requireFeature(features, 'youtube');
   if (matchId === 'table' && method === 'GET') return send(res, 200, await score.standings(roomId));
@@ -221,9 +261,12 @@ async function scoreRoute(req, res, parts, method, query) {
       const raw = query.get('since');
       const since = raw !== null && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
       const state = await score.read(roomId, matchId, tokens, since);
-      return state === null ? send(res, 204) : send(res, 200, state);
+      return state === null ? send(res, 204) : send(res, 200, { ...state, conductedBy });
     }
-    if (method === 'POST') return send(res, 200, await score.command(roomId, matchId, tokens, await readBody(req)));
+    if (method === 'POST') {
+      const state = await score.command(roomId, matchId, tokens, await readBody(req));
+      return send(res, 200, { ...state, conductedBy });
+    }
     if (method === 'DELETE') {
       await score.remove(roomId, matchId, tokens);
       return send(res, 200, { deleted: true });
@@ -240,6 +283,9 @@ async function handle(req, res) {
     const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
     const method = (req.method || 'GET').toUpperCase();
 
+    if (['GET', 'HEAD'].includes(method) && (url.pathname === '/score' || parts[0] === 'score-page')) {
+      return await scorePage(res, url.searchParams, method);
+    }
     if (parts[0] === 'account') {
       if (parts[1] === 'me' && method === 'GET') return await accountMe(req, res);
       if (parts[1] === 'login' && method === 'POST') return await accountLogin(req, res);

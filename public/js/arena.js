@@ -43,6 +43,8 @@ const host = () => state?.role === 'host' && !state.locked;
 let account = null;
 // Big "stage" view while a lot is live, and the SOLD celebration after a sale.
 let stageClosedFor = null;
+let introEndsAt = 0;
+let introTimer;
 let celebrate = null;
 let celebrateTimer;
 let seenResults = null;
@@ -187,6 +189,7 @@ async function refresh() {
   } catch (error) {
     if (error.status === 403) {
       state = null;
+      clearAuctionIntro();
       if (dialog.open) dialog.close();
       $('nav').innerHTML = '';
       $('top-actions').innerHTML = '';
@@ -323,7 +326,48 @@ function auctionBanner() {
   }
   if (!host()) return '';
   const closes = state.expiresAt ? `<span class="small muted">Auction window closes ${esc(new Date(state.expiresAt).toLocaleString())}.</span>` : '';
-  return `<div class="actions" style="margin-bottom:16px">${btn('Finish auction','finish','rose','',!!state.activePlayer)}${closes}${state.activePlayer ? '<span class="small muted">Close the live lot to finish.</span>' : ''}</div>`;
+  return `<div class="actions" style="margin-bottom:16px">${!state.activePlayer ? btn('Start auction','startAuctionIntro','primary') : ''}${btn('Finish auction','finish','rose','',!!state.activePlayer)}${closes}${state.activePlayer ? '<span class="small muted">Close the live lot to finish.</span>' : ''}</div>`;
+}
+
+function introduction() {
+  const teams = state.teams.map(team => {
+    const captain = playerFor(team.captain);
+    return `<article class="auction-intro-team panel">
+      ${captain ? avatar(captain, true) : teamMark(team)}
+      <h2>${esc(team.name)}</h2>
+      <p class="muted">${captain ? `${esc(captain.name)} (C)` : 'Captain to be assigned'}</p>
+    </article>`;
+  }).join('');
+  return `<section class="auction-intro">
+    <header><h1>${esc(state.settings.name)}</h1><p class="muted">Auction starts in</p>
+      <div id="auction-countdown" class="auction-countdown" role="timer">${Math.max(1, Math.ceil((introEndsAt - Date.now()) / 1000))}</div>
+    </header>
+    <div class="auction-intro-teams">${teams}</div>
+    ${btn('Open Player Pool now', 'finishAuctionIntro', 'subtle')}
+  </section>`;
+}
+
+function clearAuctionIntro() {
+  clearInterval(introTimer);
+  introEndsAt = 0;
+}
+
+function finishAuctionIntro() {
+  clearAuctionIntro();
+  navigate('Player Pool');
+}
+
+function startAuctionIntro() {
+  if (!host() || introEndsAt || state.activePlayer || state.kind === 'tournament') return;
+  introEndsAt = Date.now() + 10000;
+  render();
+  window.scrollTo(0, 0);
+  introTimer = setInterval(() => {
+    const seconds = Math.ceil((introEndsAt - Date.now()) / 1000);
+    if (seconds < 1) { finishAuctionIntro(); return; }
+    const display = $('auction-countdown');
+    if (display && display.textContent !== String(seconds)) display.textContent = seconds;
+  }, 125);
 }
 
 function dashboard() {
@@ -824,6 +868,12 @@ function render() {
   // A tournament has no bidding, so it opens on its teams.
   if (state.kind === 'tournament' && ['Live Auction','Display','Player Pool','Results'].includes(page)) page = 'Teams';
   if (page === 'Score Board' && state.features?.scorecard === false) page = 'Teams';
+  if (introEndsAt && (!host() || state.activePlayer)) clearAuctionIntro();
+  if (introEndsAt) {
+    document.body.classList.add('stage-on');
+    content.innerHTML = introduction();
+    return;
+  }
   header();
   const celebrationOn = celebrating();
   const staged = celebrationOn || stageActive();
@@ -1147,6 +1197,8 @@ function confirmAction(action, target, title, info) {
   openForm(title,'confirm',`<p class="wide">${esc(info)}</p><p class="wide small" role="status" data-action-status hidden></p><input type="hidden" name="action" value="${action}"><input type="hidden" name="target" value="${esc(target)}"><input type="hidden" name="revision" value="${state.revision}">`,'Confirm');
 }
 const handlers = {
+  startAuctionIntro,
+  finishAuctionIntro,
   fixtures: fixtureForm,
   downloadFixtures: () => {
     if (!fixturePlan) return;

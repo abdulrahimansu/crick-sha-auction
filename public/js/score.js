@@ -321,7 +321,8 @@ function matchView() {
   const inn = current();
   const commentary = inn && inn.recent.length ? panel('Commentary', `<ul class="sb-comm">${inn.recent.map(line => `<li>${esc(line)}</li>`).join('')}</ul>`) : '';
   const cards = match.innings.map((item, i) => scorecard(item, match.status === 'Finished' || i === match.innings.length - 1)).join('');
-  return `${hero()}${resultBanner()}
+  return `${hero()}
+    ${match.conductedBy ? `<p class="small muted">Conducted by ${esc(match.conductedBy)}</p>` : ''}${resultBanner()}
     <div class="sb-mode">${statusPill(match.status)}<span class="small muted">${match.canScore ? 'Scorer mode: you can enter the score' : 'Watching live'}</span></div>
     ${inn && match.status === 'Live' ? atCrease(inn) : ''}
     ${scorerArea()}
@@ -393,7 +394,7 @@ async function loadMatch(full = false) {
   if (match && !full) query.set('since', match.seq);
   if (overlay || gallery) query.set('view', 'youtube');
   const next = await request(`/api/score/${roomId}/${matchId}?${query}`);
-  if (next && (!match || next.seq !== match.seq || next.canScore !== match.canScore || next.status !== match.status || next.pendingReason !== match.pendingReason || next.teams.some((team, i) => team.id !== match.teams[i]?.id))) {
+  if (next && (!match || next.seq !== match.seq || next.canScore !== match.canScore || next.conductedBy !== match.conductedBy || next.status !== match.status || next.pendingReason !== match.pendingReason || next.teams.some((team, i) => team.id !== match.teams[i]?.id))) {
     match = next;
     if (padMode && (match.status !== 'Live' || current()?.done)) padMode = null;
     render();

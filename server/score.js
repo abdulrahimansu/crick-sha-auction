@@ -45,9 +45,9 @@ const isHost = async (roomId, tokens) => {
 const holdsScorerKey = (match, tokens) => tokens.some((token) => sameSecret(token, match.token));
 const canScore = async (match, tokens) => holdsScorerKey(match, tokens) || (await isHost(match.roomId, tokens));
 
-async function loadMatch(roomId, matchId) {
+async function loadMatch(roomId, matchId, options) {
   if (!isGuid(roomId) || !isGuid(matchId)) throw notFound('This match does not exist.');
-  const doc = await (await matches()).findOne({ _id: matchId, roomId });
+  const doc = await (await matches()).findOne({ _id: matchId, roomId }, options);
   if (!doc || doc.deleted) throw notFound('This match does not exist.');
   return doc;
 }
@@ -248,6 +248,11 @@ async function list(roomId, tokens) {
     || (a.fixture?.planKey && a.fixture.planKey === b.fixture?.planKey ? a.fixture.number - b.fixture.number : 0)
     || (a.status === 'Finished' ? text(b.createdAt).localeCompare(text(a.createdAt)) : text(a.createdAt).localeCompare(text(b.createdAt))));
   return resolved.map(doc => summary(doc, host));
+}
+
+async function shareDetails(roomId, matchId) {
+  const match = await loadMatch(roomId, matchId, { projection: { title: 1, 'teams.name': 1, deleted: 1 } });
+  return { title: match.title, teams: match.teams.map(team => team.name) };
 }
 
 async function read(roomId, matchId, tokens, since) {
@@ -756,4 +761,4 @@ async function standings(roomId) {
   return table;
 }
 
-module.exports = { create, remove, list, read, command, standings };
+module.exports = { create, remove, list, read, command, standings, shareDetails };

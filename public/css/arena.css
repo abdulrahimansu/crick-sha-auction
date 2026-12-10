@@ -143,3 +143,46 @@ dialog:has(.poster-wrap){width:min(560px,calc(100% - 24px));max-height:calc(100d
   font-weight: 850;
   white-space: nowrap;
 }
+
+
+.auction-intro {
+  min-height: 100dvh;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 24px;
+  padding: clamp(20px, 4vw, 60px);
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 0, #302257, var(--body) 66%);
+}
+.auction-intro h1 {
+  margin: 0;
+  font-size: clamp(2rem, 6vw, 4rem);
+  overflow-wrap: anywhere;
+}
+.auction-countdown {
+  color: #ffe2a0;
+  font-size: clamp(4rem, 12vw, 8rem);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.auction-intro-teams {
+  width: min(100%, 1100px);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 12px;
+}
+.auction-intro-team {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 10px;
+  overflow-wrap: anywhere;
+}
+.auction-intro-team h2,
+.auction-intro-team p {
+  margin: 0;
+}
