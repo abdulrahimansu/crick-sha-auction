@@ -20,7 +20,7 @@ const text = (value) => (value === null || value === undefined ? '' : String(val
 const newSettings = (overrides = {}) => ({
   name: 'Crick Sha Premier League', sport: 'Cricket', presenter: 'Crick Sha Sports Club', date: '',
   place: 'Muscat, Oman', logo: '', currency: 'OMR', teamCount: 4, playerCount: 24, iconCount: 4,
-  rosterSize: 6, iconLimit: 1, basePrice: 100, iconBasePrice: 250, budget: 5000, increment: 50, ...overrides
+  rosterSize: 6, iconLimit: 1, basePrice: 100, iconBasePrice: null, budget: 5000, increment: 50, ...overrides
 });
 
 const SETTING_NUMBERS = ['teamCount', 'playerCount', 'iconCount', 'rosterSize', 'iconLimit', 'budget', 'basePrice', 'iconBasePrice', 'increment'];
@@ -363,7 +363,7 @@ function placeBid(room, teamId, playerId, amount) {
   need(!!team, 'Select a team.');
   const top = currentBid(room, player.id);
   const settings = room.settings;
-  const opening = player.basePrice ?? (player.icon ? settings.iconBasePrice : settings.basePrice);
+  const opening = player.basePrice ?? (player.icon ? (settings.iconBasePrice ?? settings.basePrice) : settings.basePrice);
   const minimum = top ? top.amount + settings.increment : opening;
   need(top?.teamId !== teamId, 'This team is already leading.');
   need(Number.isSafeInteger(amount) && amount >= minimum && amount <= 1_000_000_000,
@@ -371,9 +371,9 @@ function placeBid(room, teamId, playerId, amount) {
   const roster = room.players.filter((item) => item.soldTo === teamId);
   need(roster.length < settings.rosterSize, 'This team\'s roster is full.');
   need(!player.icon || roster.filter((item) => item.icon).length < settings.iconLimit, 'This team has reached its icon limit.');
-  const { maxBid, reserve, playersAfterWin } = biddingBudget(settings, roster);
+  const { maxBid, reserve, playersAfterWin, remainingBudget } = biddingBudget(settings, roster);
   const money = value => `${settings.currency} ${value.toLocaleString('en-US')}`;
-  need(amount <= maxBid, reserve
+  need(amount <= maxBid && remainingBudget >= reserve, reserve
     ? `Bid limit for ${team.name}: ${money(maxBid)}. Keep ${money(reserve)} for ${playersAfterWin} more ${playersAfterWin === 1 ? 'player' : 'players'} at base price.`
     : `This bid exceeds the remaining team budget of ${money(maxBid)}.`);
   room.bids.push({ playerId: player.id, teamId: team.id, amount, at: nowIso() });
@@ -414,7 +414,9 @@ function readSettings(raw) {
   for (const key of SETTING_TEXT) if (key in raw) next[key] = raw[key] === null ? '' : text(raw[key]);
   for (const key of SETTING_NUMBERS) {
     if (!(key in raw)) continue;
-    const value = Number(raw[key]);
+    const input = raw[key];
+    if (key === 'iconBasePrice' && (input == null || input === '')) { next[key] = null; continue; }
+    const value = Number(input);
     need(Number.isSafeInteger(value), 'Check the numbers in the settings: they must be whole numbers.');
     next[key] = value;
   }
@@ -446,9 +448,9 @@ function validateSettings(room, settings) {
     'Icon count must cover registered icons and fit within the player count.');
   need(settings.rosterSize >= 1 && settings.rosterSize <= 500 && settings.iconLimit >= 0 && settings.iconLimit <= settings.rosterSize,
     'Check the roster size and icon limit.');
-  need([settings.basePrice, settings.iconBasePrice, settings.budget, settings.increment].every((amount) => amount > 0 && amount <= 1_000_000_000),
+  need([settings.basePrice, settings.budget, settings.increment].every((amount) => amount > 0 && amount <= 1_000_000_000),
     'Prices, budget, and increment must be positive whole numbers.');
-  need(settings.basePrice <= settings.budget && settings.iconBasePrice <= settings.budget, 'Base prices must fit within the team budget.');
+  need(settings.basePrice <= settings.budget && (settings.iconBasePrice == null || (settings.iconBasePrice >= 0 && settings.iconBasePrice <= settings.budget)), 'Base prices must fit within the team budget.');
   const lead = room.activePlayer ? currentBid(room, room.activePlayer) : null;
   const leadingIcon = room.players.some((player) => player.id === room.activePlayer && player.icon);
   for (const team of room.teams) {

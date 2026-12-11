@@ -98,7 +98,7 @@ function squadActions(p, team) {
   return parts.length ? `<div class="row-actions">${parts.join('')}</div>` : '';
 }
 const spent = (team) => roster(team).reduce((sum, player) => sum + player.soldFor, 0);
-const base = (p) => p.basePrice ?? (p.icon ? state.settings.iconBasePrice : state.settings.basePrice);
+const base = (p) => p.basePrice ?? (p.icon ? (state.settings.iconBasePrice ?? state.settings.basePrice) : state.settings.basePrice);
 const playerStatus = (p) => p.id === state.activePlayer ? 'Live' : p.status;
 const badge = (label, style=label) => `<span class="pill ${esc(style)}">${esc(label)}</span>`;
 const btn = (label, action, style='', id='', disabled=false) => `<button type="button" class="btn ${style}" data-action="${action}" ${id ? `data-id="${esc(id)}"` : ''} ${disabled ? 'disabled' : ''}>${esc(label)}</button>`;
@@ -424,9 +424,9 @@ function bidControls(player) {
     const chosen = chosenTeam();
     const teamBids = state.teams.length ? state.teams.map(team => {
       const isLeader = top?.teamId === team.id;
-      const { remainingPlayers, maxBid } = biddingBudget(team);
+      const { remainingPlayers, maxBid, remainingBudget, reserve } = biddingBudget(team);
       const full = !remainingPlayers;
-      const limited = maxBid < min;
+      const limited = maxBid < min || remainingBudget < reserve;
       const picked = chosen === team.id;
       const note = picked ? 'Selected to bid' : isLeader ? 'Leading' : full ? 'Roster full' : limited ? `Cannot bid · ${bidLimitText(team)}` : bidLimitText(team);
       return `<button type="button" class="team-bid${picked ? ' picked' : ''}${isLeader ? ' leader' : ''}" data-action="pickTeam" data-id="${esc(team.id)}" data-note="${esc(note)}" aria-pressed="${picked}" style="--team:${esc(team.color)}" ${isLeader || full || limited ? 'disabled' : ''}>${teamMark(team)}<span class="grow"><strong>${esc(team.name)}</strong><small>${remainingTeamText(team)}</small><small data-team-bid-note>${note}</small></span></button>`;
@@ -544,8 +544,8 @@ function updateBidLabels() {
   const submit = $('bid-submit');
   const team = teamFor(submit?.dataset.team);
   if (team) {
-    const { remainingPlayers, maxBid } = biddingBudget(team);
-    const unavailable = !remainingPlayers || maxBid < bidMin() || Number(input.value) > maxBid;
+    const { remainingPlayers, maxBid, remainingBudget, reserve } = biddingBudget(team);
+    const unavailable = !remainingPlayers || remainingBudget < reserve || maxBid < bidMin() || Number(input.value) > maxBid;
     const leading = state.currentBid?.teamId === team.id;
     submit.disabled = leading || unavailable;
     const limit = $('bid-limit');
@@ -649,7 +649,7 @@ function teams() {
       return `<article class="panel squad-card" style="--team:${esc(team.color)}">
         <div class="squad-head">${teamMark(team)}<div class="grow"><h2>${esc(team.name)}</h2><p class="muted small">${tour ? `${squad.length} players` : `${squad.length}/${s.rosterSize} players · ${squad.filter(p=>p.icon).length}/${s.iconLimit} icons`}</p></div>${tour ? '' : `<div class="squad-left"><strong>${money(s.budget-used)}</strong><small>left</small></div>`}</div>
         ${tour ? '' : `<div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/s.budget*100)}"><span style="width:${Math.min(100,used/s.budget*100)}%"></span></div>`}
-        <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${rolePill(p, team)}</strong><small>${esc(styles(p))}</small></div><span class="price">${p.assigned ? 'Icon' : p.soldFor > 0 ? money(p.soldFor) : ''}</span>${squadActions(p, team)}</div>`).join('') : empty('No players acquired yet.')}</div>
+        <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${rolePill(p, team)}</strong><small>${esc(styles(p))}</small></div><span class="price">${p.assigned ? 'Icon' : p.soldFor > 0 || (p.status === 'Sold' && p.icon) ? money(p.soldFor) : ''}</span>${squadActions(p, team)}</div>`).join('') : empty('No players acquired yet.')}</div>
         <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${host()?`${tour ? '' : btn('Set icon','setIcon','tiny primary',team.id,!canSetIcon(team))}${btn('Edit','editTeam','tiny',team.id)}${tour ? '' : btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!tour && !!squad.length)}`:''}</div></article>`;
     }).join('') || empty('No teams registered.')}</div>`;
 }
@@ -658,7 +658,7 @@ function results() {
   const rows = state.results.map((row, index) => ({ ...row, index })).reverse();
   const hasSale = rows.some(row => row.status === 'Sold');
   return heading('Results','Completed and held lots, newest first.',`<div class="actions">${hasSale ? btn('Top buy poster','topPoster','subtle') : ''}${btn('Export CSV','export','subtle')}</div>`)+
-   `<section class="panel table-wrap">${rows.length ? `<table><thead><tr><th>Player</th><th>Status</th><th>Team</th><th>Amount</th><th>Time</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(playerFor(row.playerId)?.name)}</td><td>${badge(row.status)}</td><td>${esc(teamFor(row.teamId)?.name ?? '—')}</td><td>${row.amount ? money(row.amount) : '—'}</td><td>${esc(new Date(row.at).toLocaleString())}</td><td>${row.status === 'Sold' ? btn('Poster','resultPoster','tiny',String(row.index)) : ''}</td></tr>`).join('')}</tbody></table>`:empty('No lots have been closed.')}</section>`;
+   `<section class="panel table-wrap">${rows.length ? `<table><thead><tr><th>Player</th><th>Status</th><th>Team</th><th>Amount</th><th>Time</th><th></th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(playerFor(row.playerId)?.name)}</td><td>${badge(row.status)}</td><td>${esc(teamFor(row.teamId)?.name ?? '—')}</td><td>${row.status === 'Sold' ? money(row.amount) : '—'}</td><td>${esc(new Date(row.at).toLocaleString())}</td><td>${row.status === 'Sold' ? btn('Poster','resultPoster','tiny',String(row.index)) : ''}</td></tr>`).join('')}</tbody></table>`:empty('No lots have been closed.')}</section>`;
 }
 
 // ---- Score Board: matches between this auction's teams. Scoring itself happens on /score. ----------
@@ -842,7 +842,8 @@ function settings() {
       numberField('Player pool limit','playerCount',1,500)+numberField('Icon players in pool','iconCount',0,500)+
       numberField('Max players per team','rosterSize',1,500)+numberField('Max icon players per team','iconLimit',0,500))}
     ${panel('Auction pricing', numberField('Budget per team','budget',1,1e9)+numberField('Player base price','basePrice',1,1e9)+
-      numberField('Icon player base price','iconBasePrice',1,1e9)+numberField('Minimum bid increment','increment',1,1e9))}`}
+      field('Icon player base price (optional)','iconBasePrice',s.iconBasePrice ?? '', 'number', {min:0,max:1e9}) +
+      '<p class="small muted">Leave blank to use the regular base price. Enter 0 to open icon bidding at zero.</p>'+numberField('Minimum bid increment','increment',1,1e9))}`}
     <button class="btn primary">Save settings</button></form>${state.kind === 'tournament' ? '' : teamRoles()}`;
 }
 
@@ -1428,7 +1429,7 @@ document.addEventListener('submit',async event=>{
     } else if (formId==='settings-form') {
       const draft=Object.fromEntries(data);
       delete draft.removeImage;
-      for (const field of ['teamCount','playerCount','iconCount','rosterSize','iconLimit','budget','basePrice','iconBasePrice','increment']) draft[field]=Number(draft[field]);
+      for (const field of ['teamCount','playerCount','iconCount','rosterSize','iconLimit','budget','basePrice','iconBasePrice','increment']) draft[field]=field === 'iconBasePrice' && draft[field] === '' ? null : Number(draft[field]);
       draft.logo=await imageValue(data,'logo',state.settings.logo);
       await command('settings',{settings:draft},'Tournament settings saved.');
     } else {
