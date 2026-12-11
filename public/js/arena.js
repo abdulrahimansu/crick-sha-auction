@@ -756,7 +756,7 @@ function scoreBoard() {
     : '';
   const rows = matchList === null ? '' : matchList.length ? `<div class="match-list">${matchList.map(matchCard).join('')}</div>` : empty('No matches yet.');
   const listUrl = new URL('/score',location.origin); listUrl.searchParams.set('room',id);
-  return heading('Score Board','Live scores, match results and player of the match.',`<div class="actions">${isHostRole() ? btn('Prepare fixtures','fixtures','primary','',state.teams.length < 2) : ''}${state.completed ? btn('Tournament Management','tournament','primary') : ''}<a class="btn subtle" href="${esc(listUrl.href)}" target="_blank" rel="noopener">Public score page</a></div>`)+pointsTable(pointsList)+form+rows;
+  return heading('Score Board','Live scores, match results and player of the match.',`<div class="actions">${isHostRole() ? btn('Prepare fixtures','fixtures','primary','',state.teams.length < 2) : ''}${btn('Tournament Management','tournament','primary')}<a class="btn subtle" href="${esc(listUrl.href)}" target="_blank" rel="noopener">Public score page</a></div>`)+pointsTable(pointsList)+form+rows;
 }
 
 const BOWLING = ['Right-arm fast','Right-arm fast-medium','Right-arm medium','Right-arm off spin','Right-arm leg spin','Left-arm fast','Left-arm medium','Left-arm orthodox','Left-arm wrist spin','Does not bowl'];
@@ -1198,7 +1198,7 @@ function confirmAction(action, target, title, info) {
   openForm(title,'confirm',`<p class="wide">${esc(info)}</p><p class="wide small" role="status" data-action-status hidden></p><input type="hidden" name="action" value="${action}"><input type="hidden" name="target" value="${esc(target)}"><input type="hidden" name="revision" value="${state.revision}">`,'Confirm');
 }
 const handlers = {
-  tournament: () => { if (!dialog.open && state.completed) openTournament(dialog, id, request); },
+  tournament: () => { if (!dialog.open) openTournament(dialog, id, request); },
   startAuctionIntro,
   finishAuctionIntro,
   fixtures: fixtureForm,

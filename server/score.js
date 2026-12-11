@@ -184,12 +184,26 @@ function resolveFixture(doc, byId, squads) {
   return { ...doc, teams, status: ready ? 'Upcoming' : 'Pending', pendingReason };
 }
 
+function managedMatchHasOpenLineup(doc) {
+  return !!doc.tournamentCode && ['Upcoming', 'Pending'].includes(doc.status);
+}
+
+function resolveManagedMatch(doc, squads) {
+  if (!managedMatchHasOpenLineup(doc)) return doc;
+  const teams = doc.teams.map(team => squads.get(team.id) ?? { ...team, players: [] });
+  const ready = teams.every(team => team.id && team.players.length >= 2) && teams[0].id !== teams[1].id;
+  const pendingReason = ready ? null : teams.some(team => !team.id) ? 'Waiting for qualifying teams'
+    : 'Waiting for both teams to have at least two players';
+  return { ...doc, teams, status: ready ? 'Upcoming' : 'Pending', pendingReason };
+}
+
 async function fixtureSquads(roomId) {
-  const room = await (await auctions()).findOne({ _id: roomId }, { projection: { teams: 1, players: 1 } });
+  const room = await (await auctions()).findOne({ _id: roomId }, { projection: { teams: 1, 'players.id': 1, 'players.name': 1, 'players.soldTo': 1 } });
   return new Map((room?.teams ?? []).map(team => [team.id, snapshotTeam(room, team)]));
 }
 
 async function readyMatch(doc) {
+  if (managedMatchHasOpenLineup(doc)) return resolveManagedMatch(doc, await fixtureSquads(doc.roomId));
   if (!doc.fixture || doc.status !== 'Upcoming') return doc;
   const sources = doc.fixture.sources.filter(Boolean);
   const [squads, prior] = await Promise.all([
@@ -242,8 +256,8 @@ async function list(roomId, tokens) {
   const host = await isHost(roomId, tokens);
   const docs = (await (await matches()).find({ roomId }, { projection: { 'innings.events': 0 } }).toArray()).filter((doc) => !doc.deleted);
   const byId = new Map(docs.map(doc => [doc._id, doc]));
-  const squads = docs.some(doc => doc.fixture && doc.status === 'Upcoming') ? await fixtureSquads(roomId) : new Map();
-  const resolved = docs.map(doc => resolveFixture(doc, byId, squads));
+  const squads = docs.some(doc => managedMatchHasOpenLineup(doc) || (doc.fixture && doc.status === 'Upcoming')) ? await fixtureSquads(roomId) : new Map();
+  const resolved = docs.map(doc => doc.tournamentCode ? resolveManagedMatch(doc, squads) : resolveFixture(doc, byId, squads));
   const order = { Live: 0, Upcoming: 1, Pending: 2, Finished: 3 };
   resolved.sort((a, b) => (order[a.status] - order[b.status])
     || (a.fixture?.planKey && a.fixture.planKey === b.fixture?.planKey ? a.fixture.number - b.fixture.number : 0)
@@ -259,7 +273,7 @@ async function shareDetails(roomId, matchId) {
 async function read(roomId, matchId, tokens, since) {
   const match = await readyMatch(await loadMatch(roomId, matchId));
   // Watchers poll with the version they already have, so there is nothing to send when it has not changed.
-  if (since !== null && since !== undefined && Number(since) === match.seq && !(match.fixture && ['Upcoming', 'Pending'].includes(match.status))) return null;
+  if (since !== null && since !== undefined && Number(since) === match.seq && !((match.fixture || match.tournamentCode) && ['Upcoming', 'Pending'].includes(match.status))) return null;
   return view(match, await canScore(match, tokens));
 }
 
@@ -770,4 +784,4 @@ async function standings(roomId) {
   return table;
 }
 
-module.exports = { create, remove, list, read, command, standings, shareDetails, snapshotTeam, newMatch, summary };
+module.exports = { create, remove, list, read, command, standings, shareDetails, snapshotTeam, newMatch, summary, resolveManagedMatch };

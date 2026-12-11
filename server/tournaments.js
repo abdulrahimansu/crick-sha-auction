@@ -18,10 +18,10 @@ function permissions(room, actor) {
 async function read(roomId, actor) {
   const db = await getDb();
   const room = await db.collection('auctions').findOne({ _id: roomId }, { projection: {
-    completed: 1, teams: 1, hostToken: 1, 'players.id': 1, 'players.name': 1, 'players.soldTo': 1,
+    teams: 1, hostToken: 1, 'players.id': 1, 'players.name': 1, 'players.soldTo': 1,
     'settings.name': 1
   } });
-  if (!room?.completed) throw notFound('Tournament Management is available after the auction is completed.');
+  if (!room) throw notFound('This auction link does not exist.');
   const tournament = await db.collection('tournaments').findOne({ _id: roomId });
   const docs = tournament ? await db.collection('matches').find({ roomId, tournamentCode: { $exists: true }, deleted: { $ne: true } },
     { projection: { 'innings.events': 0 } }).toArray() : [];
@@ -30,8 +30,10 @@ async function read(roomId, actor) {
     id: team.id, name: team.name, color: team.color, logo: team.logo ?? '', captain: team.captain,
     players: (room.players || []).filter(player => player.soldTo === team.id).map(({ id, name }) => ({ id, name }))
   }));
+  const squads = new Map(room.teams.map(team => [team.id, score.snapshotTeam(room, team)]));
   const matches = (tournament?.matches ?? []).map(match => {
-    const doc = docs.find(item => item._id === match.matchId);
+    const raw = docs.find(item => item._id === match.matchId);
+    const doc = raw && score.resolveManagedMatch(raw, squads);
     return { ...match, draft: admin ? match.draft : undefined,
       live: doc ? score.summary(doc, false) : null,
       scorerKey: admin ? doc?.token : undefined };
@@ -95,9 +97,9 @@ async function change(roomId, actor, body) {
     await session.withTransaction(async () => {
       const rooms = db.collection('auctions'), tournaments = db.collection('tournaments'), scores = db.collection('matches');
       const room = await rooms.findOne({ _id: roomId }, { session, projection: {
-        completed: 1, hostToken: 1, accountId: 1, teams: 1, 'players.id': 1, 'players.name': 1, 'players.soldTo': 1
+        hostToken: 1, accountId: 1, teams: 1, 'players.id': 1, 'players.name': 1, 'players.soldTo': 1
       } });
-      if (!room?.completed) throw notFound('Tournament Management is available after the auction is completed.');
+      if (!room) throw notFound('This auction link does not exist.');
       if (!permissions(room, actor)) throw forbidden('Only the auction host or site administrator can manage this tournament.');
       let t = await tournaments.findOne({ _id: roomId }, { session });
       const options = { session };
@@ -179,7 +181,9 @@ async function change(roomId, actor, body) {
         audit('Rankings confirmed', { order, reason: String(body.reason || '').slice(0, 250) });
       } else {
         need(!!match, 'Choose a tournament match.');
-        const doc = await scores.findOne({ _id: match.matchId }, options);
+        const raw = await scores.findOne({ _id: match.matchId }, options);
+        const squads = new Map(room.teams.map(team => [team.id, score.snapshotTeam(room, team)]));
+        const doc = score.resolveManagedMatch(raw, squads);
         if (body.action === 'schedule') {
           need(!match.confirmed && ['Upcoming', 'Pending'].includes(doc.status), 'Only an unstarted match can be rescheduled.');
           need(!body.date || /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(body.date), 'Enter the match date and time.');
@@ -211,7 +215,7 @@ async function change(roomId, actor, body) {
             await scores.updateOne({ _id: doc._id }, { $set: { tournamentConfirmed: true, status: 'Finished',
               tournamentResult: result,
               result: { winner: result.winner, text, type: result.status !== 'Completed' ? 'none' : result.winner ? (result.tieBreak ? 'superOver' : 'runs') : 'tie' },
-              potm: result.potm ?? null }, $inc: { seq: 1 } }, options);
+              teams: doc.teams, potm: result.potm ?? null }, $inc: { seq: 1 } }, options);
             t.standings = rankings(t.draw, t.matches, t.rankingMode, t.rules);
             if (t.ranking.length && match.stage === 'League') {
               const previous = new Map(t.ranking.map((id, index) => [id, index]));
