@@ -191,7 +191,7 @@ function scorecard(inn, open) {
 
 function potmPanel() {
   const chosen = match.potm?.id;
-  if (!match.canScore) return match.potm ? `<div class="sb-potm">★ Player of the match<strong>${esc(match.potm.name)}</strong></div>` : '';
+  if (!match.canScore || match.tournamentConfirmed) return match.potm ? `<div class="sb-potm">★ Player of the match<strong>${esc(match.potm.name)}</strong></div>` : '';
   const winner = match.teams.find(team => team.id === match.result?.winner);
   if (!winner) return panel('Player of the match', '<p class="small muted">A winning team is required to award Player of the Match.</p>');
   const group = (team) => `<div class="sb-potm-team"><h3>${teamDot(team)}${esc(team.name)}</h3><div class="sb-potm-list">${team.players.map(p =>
@@ -207,7 +207,9 @@ function potmPanel() {
 
 function resultBanner() {
   if (match.status !== 'Finished' || !match.result) return '';
-  return `<div class="sb-result"><span>RESULT</span><strong>${esc(match.result.text)}</strong></div>`;
+  const confirmed = match.tournamentResult?.innings?.map((innings, i) =>
+    `${esc(match.teams[i].name)} ${innings.runs}/${innings.wickets} (${Math.floor(innings.balls / 6)}.${innings.balls % 6} ov)`).join(' · ');
+  return `<div class="sb-result"><span>RESULT</span><strong>${esc(match.result.text)}</strong>${confirmed ? `<p>${confirmed}</p>` : ''}</div>`;
 }
 
 // ---- Match: scorer controls ----------------------------------------------------------------------
@@ -296,7 +298,7 @@ function scorerArea() {
   const inn = current();
   if (match.status === 'Upcoming') {
     return match.fixture ? panel('Start fixture', `<form id="fixture-start-form" class="sb-form" data-draft>
-      <label class="control">Overs per innings<input name="overs" type="number" min="1" max="50" required value="${esc(draft.overs ?? '')}"></label>
+      <label class="control">Overs per innings<input name="overs" type="number" min="1" max="50" required value="${esc(draft.overs ?? match.tournamentScheduledOvers ?? '')}"></label>
       <label class="control">Toss won by<select name="toss" required>${options(match.teams, draft.toss || '', 'Select toss winner')}</select></label>
       <label class="control">Elected to<select name="choice" required>${options([{ id: 'bat', name: 'Bat first' }, { id: 'bowl', name: 'Bowl first' }], draft.choice || '', 'Select decision')}</select></label>
       <button class="btn primary wide">Start scoring</button></form>

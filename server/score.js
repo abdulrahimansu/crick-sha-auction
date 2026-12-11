@@ -226,6 +226,7 @@ async function create(roomId, tokens, body) {
 async function remove(roomId, matchId, tokens) {
   need(await isHost(roomId, tokens), 'Only the auction host can delete matches.');
   const match = await loadMatch(roomId, matchId);
+  need(!match.tournamentCode, 'Manage this match from Tournament Management.');
   need(!match.fixture || match.status === 'Upcoming', 'A fixture can only be deleted before it starts.');
   const collection = await matches();
   need(!(await collection.findOne({ roomId, 'fixture.sources': matchId, deleted: { $ne: true } })),
@@ -266,6 +267,7 @@ async function read(roomId, matchId, tokens, since) {
 async function command(roomId, matchId, tokens, cmd) {
   const match = await readyMatch(await loadMatch(roomId, matchId));
   if (!(await canScore(match, tokens))) throw forbidden('Your link does not allow scoring this match.');
+  need(!match.tournamentConfirmed, 'This tournament result is confirmed and locked.');
   need(Number(cmd.seq) === match.seq, 'The score changed on another device. It has been refreshed, please try again.');
   need(match.status !== 'Pending', match.pendingReason || 'This fixture is not ready to start.');
   if (cmd.action === 'undo' && match.status === 'Finished' && match.fixture) {
@@ -318,7 +320,7 @@ function checkOpeners(match, battingTeam, cmd) {
 }
 
 function startFixtureMatch(match, cmd) {
-  need(match.fixture && match.status === 'Upcoming' && !match.innings.length, 'This fixture is not ready to start.');
+  need((match.fixture || match.tournamentCode) && match.status === 'Upcoming' && !match.innings.length, 'This fixture is not ready to start.');
   const overs = Number(cmd.overs);
   need(Number.isInteger(overs) && overs >= 1 && overs <= 50, 'Overs per innings must be a whole number from 1 to 50.');
   const tossWinner = match.teams.findIndex(team => team.id === cmd.tossWinner);
@@ -665,13 +667,17 @@ function inningsView(match, innings, idx) {
 const displayedOvers = match => match.fixture && !match.innings.length ? null : match.overs;
 
 function summary(doc, host) {
-  const scores = (doc.innings || []).map((innings, idx) => ({
+  const scores = doc.tournamentResult?.innings?.length ? doc.tournamentResult.innings.map((innings, i) => ({
+    superOver: 0, team: doc.teams[i].name, color: doc.teams[i].color, runs: innings.runs,
+    wickets: innings.wickets, overs: oversLabel(innings.balls), done: true
+  })) : (doc.innings || []).map((innings, idx) => ({
     superOver: superOverNumber(idx), team: doc.teams[innings.battingTeam].name, color: doc.teams[innings.battingTeam].color,
     runs: innings.runs, wickets: innings.wickets, overs: oversLabel(innings.balls), done: innings.done
   }));
   return {
     id: doc._id, title: doc.title, overs: displayedOvers(doc), status: doc.status, createdAt: doc.createdAt,
     fixture: !!doc.fixture,
+    managedTournament: !!doc.tournamentCode,
     fixtureNumber: doc.fixture?.number ?? null,
     pendingReason: doc.pendingReason ?? null,
     teams: doc.teams.map((team) => ({ id: team.id, name: team.name, color: team.color })),
@@ -695,8 +701,11 @@ function view(match, scorer) {
     teams: match.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, players: team.players })),
     toss: match.toss ? { team: match.teams.find((team) => team.id === match.toss.winner)?.name, choice: match.toss.choice } : null,
     innings, result: match.result, potm: match.potm ? { id: match.potm, name: playerName(match, match.potm) } : null,
-    canScore: scorer,
-    fixture: !!match.fixture,
+    canScore: scorer && !match.tournamentConfirmed,
+    fixture: !!(match.fixture || match.tournamentCode),
+    tournamentConfirmed: !!match.tournamentConfirmed,
+    tournamentScheduledOvers: match.tournamentScheduledOvers ?? null,
+    tournamentResult: match.tournamentResult ?? null,
     pendingReason: match.pendingReason ?? null,
     potmRecommendation: scorer ? recommendPlayerOfMatch(match) : null,
     awaitingSecondInnings, canStartSuperOver, nextInnings, target,
@@ -715,7 +724,7 @@ async function standings(roomId) {
   if (!isGuid(roomId)) throw notFound('This auction link does not exist.');
   const room = await (await auctions()).findOne({ _id: roomId }, { projection: { teams: 1 } });
   if (!room) throw notFound('This auction link does not exist.');
-  const docs = (await (await matches()).find({ roomId, status: 'Finished' }, { projection: { 'innings.events': 0 } }).toArray()).filter((doc) => !doc.deleted);
+  const docs = (await (await matches()).find({ roomId, status: 'Finished', tournamentCode: { $exists: false } }, { projection: { 'innings.events': 0 } }).toArray()).filter((doc) => !doc.deleted);
 
   const rows = new Map();
   const rowFor = (team) => {
@@ -761,4 +770,4 @@ async function standings(roomId) {
   return table;
 }
 
-module.exports = { create, remove, list, read, command, standings, shareDetails };
+module.exports = { create, remove, list, read, command, standings, shareDetails, snapshotTeam, newMatch, summary };

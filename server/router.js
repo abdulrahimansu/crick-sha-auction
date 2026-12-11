@@ -12,6 +12,7 @@ const sessions = require('./sessions');
 const auctions = require('./auctions');
 const accounts = require('./accounts');
 const score = require('./score');
+const tournaments = require('./tournaments');
 const { requireFeature, roomAccess, signature } = require('./features');
 
 const MAX_BODY = 2 * 1024 * 1024;
@@ -307,6 +308,12 @@ async function handle(req, res) {
       return await auctionRoute(req, res, parts, method, url.searchParams);
     } else if (parts[0] === 'register') {
       return await registerRoute(req, res, parts, method);
+    } else if (parts[0] === 'tournaments' && parts.length === 2 && ['GET', 'POST'].includes(method)) {
+      const { features } = await roomAccess(parts[1]);
+      requireFeature(features, 'scorecard');
+      const actor = { owner: sessions.read(req)?.role === sessions.OWNER, key: header(req, 'x-auction-key') };
+      return send(res, 200, method === 'GET' ? await tournaments.read(parts[1], actor) :
+        await tournaments.change(parts[1], actor, await readBody(req)));
     } else if (parts[0] === 'score') {
       return await scoreRoute(req, res, parts, method, url.searchParams);
     }
