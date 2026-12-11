@@ -83,10 +83,6 @@ export function openTournament(dialog, roomId, request) {
           ${model.teams.filter(t=>t.id===id||!selected.includes(t.id)).map(t=>action('chit', `${badge(t.id)} ${esc(t.name)}`, i + ':' + t.id)).join('')}</div>
       </details>`).join('')}
       <label class="control">Ranking<select name="ranking"><option value="points" ${rankingMode==='points'?'selected':''}>Points followed by NRR</option><option value="nrr" ${rankingMode==='nrr'?'selected':''}>NRR only</option></select></label>
-      <label class="control">Shortened matches in NRR<select name="shortenedRule">
-        <option value="revised-allocation" ${shortenedRule==='revised-allocation'?'selected':''}>Use revised allocated overs</option>
-        <option value="exclude" ${shortenedRule==='exclude'?'selected':''}>Exclude shortened matches</option>
-      </select></label>
       <p class="wide">${selected.filter(Boolean).length} / 7 assigned</p><div class="actions wide">${action('resetDraw','Reset Selection')}
       <button class="btn primary" ${selected.filter(Boolean).length !== 7 ? 'disabled' : ''}>Confirm Draw &amp; Generate Fixtures</button></div></form>`;
   }
@@ -183,10 +179,9 @@ export function openTournament(dialog, roomId, request) {
     }
     shell(editor()+ (html || '<p>Confirm the draw to generate the fixtures.</p>'));
   }
-  let rankingMode='points', shortenedRule='revised-allocation';
+  let rankingMode='points';
   function onChange(event) {
     if (event.target.name==='ranking') rankingMode=event.target.value;
-    if (event.target.name==='shortenedRule') shortenedRule=event.target.value;
 
   }
   async function onClick(event) {
@@ -206,7 +201,7 @@ export function openTournament(dialog, roomId, request) {
     const form=event.target.closest('[data-tm-form]');if(!form)return;event.preventDefault();
     const f=new FormData(form), code=form.dataset.code;
     switch(form.dataset.tmForm){
-      case 'draw': await save({action:'draw',draw:selected,rankingMode:f.get('ranking'),shortenedRule:f.get('shortenedRule')});break;
+      case 'draw': await save({action:'draw',draw:selected,rankingMode:f.get('ranking')});break;
       case 'rank': await save({action:'rank',order:Array.from({length:7},(_,i)=>f.get('rank'+i)),reason:f.get('reason')});break;
       case 'reorder': await save({action:'reorder',order:f.get('order').trim().split(/\r?\n/).map(line=>line.split('-').map(Number))});break;
       case 'schedule': await save({action:'schedule',code,date:f.get('date'),venue:f.get('venue'),overs:Number(f.get('overs'))});break;

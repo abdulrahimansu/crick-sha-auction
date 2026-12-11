@@ -130,9 +130,8 @@ async function change(roomId, actor, body) {
         need(!t, 'This tournament already has a confirmed draw.');
         need(room.teams.length === 7 && Array.isArray(body.draw) && body.draw.every(id => room.teams.some(team => team.id === id)), 'Select the seven registered teams.');
         need(['points', 'nrr'].includes(body.rankingMode), 'Choose the ranking rule.');
-        need(['revised-allocation', 'exclude'].includes(body.shortenedRule ?? 'revised-allocation'), 'Choose a shortened-match NRR rule.');
         await accounts.checkMatchAllowance(room, 12);
-        t = { _id: roomId, draw: body.draw, rankingMode: body.rankingMode, status: 'League', rules: { shortenedInnings: body.shortenedRule ?? 'revised-allocation', knockoutTieBreaker: 'super-over' }, matches: league(body.draw), audit: [], ranking: [] };
+        t = { _id: roomId, draw: body.draw, rankingMode: body.rankingMode, status: 'League', rules: { shortenedInnings: 'revised-allocation', knockoutTieBreaker: 'super-over' }, matches: league(body.draw), audit: [], ranking: [] };
         for (const match of t.matches) await createMatch(match);
         t.standings = rankings(t.draw, t.matches, t.rankingMode, t.rules);
         audit('Draw confirmed', { draw: t.draw, rankingMode: t.rankingMode });
