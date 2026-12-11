@@ -105,7 +105,7 @@ const panel = (title, body, extra='') => `<section class="panel"><header class="
 const empty = (text) => `<p class="empty">${esc(text)}</p>`;
 const teamMark = (team) => `<span class="team-logo" style="--team:${esc(team.color)}">${esc(initial(team.name))}</span>`;
 const avatar = (p, big=false) => p.photo
-  ? `<img class="avatar ${big ? 'big' : ''}" alt="" src="${esc(p.photo)}">`
+  ? `<img class="avatar ${big ? 'big' : ''}" alt="" ${big ? '' : 'loading="lazy"'} src="${esc(p.photo)}">`
   : `<span class="avatar ${big ? 'big' : ''}" aria-hidden="true">${esc(initial(p.name))}</span>`;
 
 function toast(message, error=false, pending=false) {
@@ -179,8 +179,8 @@ async function refresh() {
   try {
     // The time window can end without a revision change, so re-read in full once it has passed.
     const windowEnded = state?.expiresAt && !state.locked && Date.now() > new Date(state.expiresAt).getTime();
-    const since = state && !windowEnded ? '?since=' + state.revision + '&features=' + encodeURIComponent(state.featureVersion ?? '') : '';
-    const next = await request('/api/auctions/' + id + since);
+    const since = state && !windowEnded ? '&since=' + state.revision + '&features=' + encodeURIComponent(state.featureVersion ?? '') : '';
+    const next = await request('/api/auctions/' + id + '?photos=urls' + since);
     if (next && (!state || next.revision !== state.revision || next.role !== state.role || next.locked !== state.locked || next.featureVersion !== state.featureVersion)) applyState(next);
     else if (updatePending && !editing && !dialog.open && !content.contains(document.activeElement)) {
       updatePending = false;
@@ -207,7 +207,7 @@ async function command(action, values={}, message='') {
   busy = true;
   toast('Updating auction…', false, true);
   try {
-    const next = await request(`/api/auctions/${id}/commands`, {
+    const next = await request(`/api/auctions/${id}/commands?photos=urls`, {
       method:'POST', body:{action, revision:state.revision, ...values}
     });
     state = next;
@@ -1395,7 +1395,8 @@ document.addEventListener('submit',async event=>{
       if (type==='fixtures') {
         previewFixtures(data);
       } else if (type==='player') {
-        values.photo=await imageValue(data,'photo',playerFor(values.id)?.photo);
+        if (data.get('photo')?.size || data.has('removeImage')) values.photo = await imageValue(data, 'photo');
+        else delete values.photo;
         delete values.basePrice;
         values.icon=data.has('icon');
         delete values.removeImage;

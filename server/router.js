@@ -167,19 +167,30 @@ async function auctionRoute(req, res, parts, method, query) {
       return send(res, 401, { error: 'Please sign in with your account to create an auction.' });
     return send(res, 200, await accounts.startAuction(role.id, query.get('kind') === 'tournament' ? 'tournament' : 'auction'));
   }
+  if (id && action === 'photo' && parts.length === 4 && method === 'GET') {
+    const { kind, features } = await roomAccess(id);
+    if (kind !== 'tournament') requireFeature(features, 'auction');
+    const photo = await auctions.playerPhoto(id, parts[3], query.get('v'));
+    res.statusCode = 200;
+    res.setHeader('Content-Type', photo.contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.end(photo.bytes);
+  }
   if (id && ((!action && method === 'GET') || (action === 'commands' && method === 'POST'))) {
     const { kind, features } = await roomAccess(id);
     const featureVersion = signature(features);
+    const photoLinks = query.get('photos') === 'urls';
     if (kind !== 'tournament') requireFeature(features, 'auction');
     if (!action) {
       const raw = query.get('since');
       const since = query.get('features') === featureVersion && raw !== null && raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
-      const state = await auctions.read(id, token, since);
+      const state = await auctions.read(id, token, since, photoLinks);
       return state === null ? send(res, 204) : send(res, 200, { ...state, features, featureVersion });
     }
     const body = await readBody(req);
     if (body.action === 'registration') requireFeature(features, 'registration');
-    return send(res, 200, { ...await auctions.change(id, token, body), features, featureVersion });
+    return send(res, 200, { ...await auctions.change(id, token, body, photoLinks), features, featureVersion });
   }
   return send(res, 404, { error: 'Not found.' });
 }

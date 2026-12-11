@@ -119,13 +119,13 @@ async function summaries(ids) {
   }));
 }
 
-async function read(id, token, since) {
+async function read(id, token, since, photoLinks = false) {
   // Polling clients usually have the latest revision already, so check it without loading the whole auction.
   if (since !== null && since !== undefined && (await revisionOf(id)) === since) return null;
-  return view(await loadRoom(id), token);
+  return view(await loadRoom(id), token, photoLinks);
 }
 
-async function change(id, token, command) {
+async function change(id, token, command, photoLinks = false) {
   const room = await loadRoom(id);
   const host = !!token && token === room.hostToken;
   const ownTeam = token ? room.teams.find((team) => team.token === token) : undefined;
@@ -142,7 +142,7 @@ async function change(id, token, command) {
     applyHostCommand(room, command);
   room.revision++;
   await saveRoom(room, before);
-  return view(room, token);
+  return view(room, token, photoLinks);
 }
 
 /**
@@ -224,7 +224,7 @@ function applyHostCommand(room, command) {
       player.battingStyle = clean(draft.battingStyle, 60, false);
       player.bowlingStyle = clean(draft.bowlingStyle, 60, false);
       player.phone = cleanPhone(room, draft.phone, player.id, false);
-      player.photo = image(draft.photo);
+      if (Object.hasOwn(draft, 'photo')) player.photo = image(draft.photo);
       player.icon = draft.icon === true;
       break;
     }
@@ -450,13 +450,29 @@ function validateSettings(room, settings) {
 
 // ---- Views -------------------------------------------------------------------------------------
 
-function view(room, token) {
+const photoVersion = source => crypto.createHash('sha256').update(source).digest('hex').slice(0, 24);
+
+async function playerPhoto(roomId, playerId, version) {
+  const room = await (await auctions()).findOne({ _id: roomId, 'players.id': playerId },
+    { projection: { players: { $elemMatch: { id: playerId } } } });
+  const source = room?.players?.[0]?.photo;
+  const picture = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(source || '');
+  if (!picture || version !== photoVersion(source)) throw notFound('Player photo not found.');
+  return { contentType: picture[1], bytes: Buffer.from(picture[2], 'base64') };
+}
+
+function view(room, token, photoLinks = false) {
   const host = !!token && token === room.hostToken;
   const teamId = (token && room.teams.find((team) => team.token === token)?.id) || null;
   const lastResult = room.activePlayer ? [...room.results].reverse().find((result) => result.playerId === room.activePlayer) : null;
   return {
     id: room.id, demo: !!room.demo, kind: room.kind === 'tournament' ? 'tournament' : 'auction', revision: room.revision, settings: room.settings,
-    players: host ? room.players : room.players.map((player) => ({ ...player, phone: '' })),
+    players: room.players.map(player => {
+      const visible = host ? player : { ...player, phone: '' };
+      if (!photoLinks || !player.photo) return visible;
+      const photo = `/api/auctions/${room.id}/photo/${encodeURIComponent(player.id)}?v=${photoVersion(player.photo)}`;
+      return { ...visible, photo };
+    }),
     activePlayer: room.activePlayer ?? null, results: room.results,
     completed: !!room.completed, completedAt: room.completedAt ?? null, expiresAt: room.expiresAt ?? null, locked: isLocked(room),
     registration: host ? {
@@ -615,4 +631,4 @@ function image(value) {
   return picture;
 }
 
-module.exports = { create, summaries, read, change, reopen, registrationInfo, register, isLocked, loadRoom };
+module.exports = { create, summaries, read, change, reopen, registrationInfo, register, isLocked, loadRoom, playerPhoto };
