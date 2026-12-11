@@ -168,7 +168,7 @@ function trackSale(next, fromCommand = false) {
 
 function applyState(next) {
   if (state && next.revision < state.revision) return;
-  const latestLotChanged = state?.activePlayer !== next.activePlayer;
+  const latestLotChanged = state?.activePlayer !== next.activePlayer || state?.introducingPlayer !== next.introducingPlayer;
   state = next;
   if (!watching) trackSale(next);
   if (!editing && !dialog.open && (!(document.activeElement instanceof HTMLInputElement) || latestLotChanged)) render();
@@ -439,9 +439,30 @@ function bidControls(player) {
   return { form: `<form id="bid-form" class="bid-panel">${info}${amountBox}<button class="btn primary big-bid" id="bid-submit" data-team="${esc(state.teamId)}" ${leading ? 'disabled' : ''}>${leading ? 'You’re leading' : `${top ? 'Raise to' : 'Bid'} <span data-bid-label>${money(min)}</span>`}</button></form>`, end };
 }
 
+function playerIntroduction(player) {
+  const details = [['Place', player.place], ['Club', player.club],
+    ['Batting style', player.battingStyle], ['Bowling style', player.bowlingStyle]]
+    .filter(([, value]) => value);
+  return `<section class="lot-introduction">
+    <div class="lot-intro-photo">${stagePhoto(player)}</div>
+    <div class="lot-intro-details">
+      <p class="eyebrow">Introducing player</p>
+      <h1>${esc(player.name)}</h1>
+      ${player.icon ? badge('★ Icon player','icon') : ''}
+      ${details.length ? `<dl>${details.map(([label, value]) =>
+        `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>` : ''}
+      <p class="muted">Opening price · ${money(base(player))}</p>
+      ${host() && !watching ? `<div class="actions">${btn('Start bidding','startBidding','primary',player.id)}
+        ${btn('Back to Player Pool','cancelIntroduction','subtle',player.id)}</div>`
+        : '<p role="status" class="muted">Bidding will open shortly.</p>'}
+    </div>
+  </section>`;
+}
+
 function lotPanel() {
   const player = playerFor(state.activePlayer);
   if (!player) return panel('Bidding window', empty('No player is live.') + (host() && state.players.length === 0 ? btn('Add players','addPlayer','primary') : ''),badge('Waiting'));
+  if (state.introducingPlayer && !state.locked) return playerIntroduction(player);
   const top = state.currentBid;
   const { form, end } = bidControls(player);
   return panel('Bidding window',
@@ -914,6 +935,11 @@ function render() {
     return;
   }
   header();
+  if (state.introducingPlayer && state.activePlayer && !state.locked) {
+    document.body.classList.add('stage-on');
+    content.innerHTML = playerIntroduction(playerFor(state.activePlayer));
+    return;
+  }
   const celebrationOn = celebrating();
   const staged = celebrationOn || stageActive();
   document.body.classList.toggle('stage-on', staged);
@@ -1299,7 +1325,13 @@ const handlers = {
       await loadMatches();
     } catch (error) { toast(error.message, true); }
   },
-  start:target=>command('start',{playerId:target},'Lot opened.'),
+  start:async target=>{
+    if (await command('start',{playerId:target,introduce:true})) window.scrollTo(0,0);
+  },
+  startBidding:target=>command('startBidding',{playerId:target},'Bidding is open.'),
+  cancelIntroduction:async target=>{
+    if (await command('cancelIntroduction',{playerId:target})) navigate('Player Pool');
+  },
   sold:target=>confirmAction('sold',target,'Mark player sold',`Award ${playerFor(target).name} to ${teamFor(state.currentBid.teamId).name} for ${state.currentBid.amount.toLocaleString()} ${state.settings.currency}?`),
   hold:target=>confirmAction('hold',target,'Hold player','Return this player to the queue? A reopened lot starts with fresh bidding.'),
   unsold:target=>confirmAction('unsold',target,'Mark player unsold','Close this lot without a sale? You can reopen it later.'),

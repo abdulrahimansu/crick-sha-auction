@@ -219,3 +219,31 @@ dialog:has(.poster-wrap){width:min(560px,calc(100% - 24px));max-height:calc(100d
 .tm-chit summary { cursor: pointer; overflow-wrap: anywhere; }
 .tm-chit-options { display: grid; gap: 5px; margin-top: 10px; }
 .tm-chit-options button { width: 100%; text-align: left; }
+
+
+.lot-introduction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(18px, 4vw, 52px);
+  padding: clamp(18px, 5vw, 70px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: radial-gradient(ellipse at top left, #302257, var(--body) 70%);
+}
+.stage-on .lot-introduction { min-height: 100dvh; border-radius: 0; }
+.lot-intro-photo { display: grid; place-items: center; min-width: 0; }
+.lot-intro-photo .stage-photo {
+  width: min(100%, 490px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.lot-intro-details h1 { font-size: clamp(2rem, 5vw, 5rem); line-height: 1; margin: 10px 0 20px; overflow-wrap: anywhere; }
+.lot-intro-details dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; }
+.lot-intro-details dt { color: var(--muted); font-size: .85rem; }
+.lot-intro-details dd { margin: 4px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .lot-introduction { grid-template-columns: 1fr; }
+  .lot-intro-photo .stage-photo { width: min(100%, 280px); }
+}

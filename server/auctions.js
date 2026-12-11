@@ -329,10 +329,24 @@ function applyHostCommand(room, command) {
       need(room.activePlayer === null || room.activePlayer === undefined, 'Finish or hold the current lot first.');
       const queued = room.players.find((item) => item.id === command.playerId && item.status !== 'Sold');
       need(!!queued, 'Choose an available, held, or unsold player.');
-      queued.status = 'Available';
+      room.introducingPlayer = command.introduce === true;
+      if (!room.introducingPlayer) queued.status = 'Available';
       room.activePlayer = queued.id;
       break;
     }
+    case 'startBidding': {
+      const player = active(room, command.playerId);
+      need(room.introducingPlayer === true, 'Bidding is already open for this player.');
+      player.status = 'Available';
+      room.introducingPlayer = false;
+      break;
+    }
+    case 'cancelIntroduction':
+      active(room, command.playerId);
+      need(room.introducingPlayer === true, 'Bidding has already started for this player.');
+      room.introducingPlayer = false;
+      room.activePlayer = null;
+      break;
     case 'hold':
     case 'unsold':
     case 'sold':
@@ -359,6 +373,7 @@ function biddingBudget(settings, roster) {
 
 function placeBid(room, teamId, playerId, amount) {
   const player = active(room, playerId);
+  need(!room.introducingPlayer, 'Wait for the host to start bidding.');
   const team = room.teams.find((item) => item.id === teamId);
   need(!!team, 'Select a team.');
   const top = currentBid(room, player.id);
@@ -396,6 +411,7 @@ function active(room, playerId) {
 
 function closeLot(room, playerId, action) {
   const player = active(room, playerId);
+  need(!room.introducingPlayer, 'Start bidding or cancel the introduction first.');
   const bid = currentBid(room, player.id);
   if (action === 'sold') {
     need(!!bid, 'A player needs a valid bid before being sold.');
@@ -493,7 +509,7 @@ function view(room, token, photoLinks = false) {
       const photo = `/api/auctions/${room.id}/photo/${encodeURIComponent(player.id)}?v=${photoVersion(player.photo)}`;
       return { ...visible, photo };
     }),
-    activePlayer: room.activePlayer ?? null, results: room.results,
+    activePlayer: room.activePlayer ?? null, introducingPlayer: !!(room.activePlayer && room.introducingPlayer), results: room.results,
     completed: !!room.completed, completedAt: room.completedAt ?? null, expiresAt: room.expiresAt ?? null, locked: isLocked(room),
     registration: host ? {
       open: !!room.registrationOpen, token: room.registrationToken,
