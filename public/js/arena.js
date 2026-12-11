@@ -63,7 +63,7 @@ function paintPick() {
     const on = button.dataset.id === chosen;
     button.classList.toggle('picked', on);
     button.setAttribute('aria-pressed', String(on));
-    button.querySelector('small').textContent = on ? 'Selected to bid' : button.dataset.note;
+    button.querySelector('[data-team-bid-note]').textContent = on ? 'Selected to bid' : button.dataset.note;
   });
   const submit = $('bid-submit');
   if (!submit) return;
@@ -384,6 +384,27 @@ function dashboard() {
 }
 
 // Amount control + team buttons (host) or one big button (team). Used by the dashboard and the big stage.
+function biddingBudget(team) {
+  if (team.biddingBudget) return team.biddingBudget;
+  const remainingBudget = state.settings.budget - spent(team);
+  const remainingPlayers = Math.max(0, state.settings.rosterSize - roster(team).length);
+  const playersAfterWin = Math.max(0, remainingPlayers - 1);
+  const reserve = playersAfterWin * state.settings.basePrice;
+  return { remainingBudget, remainingPlayers, playersAfterWin, reserve,
+    maxBid: remainingPlayers ? Math.max(0, remainingBudget - reserve) : 0 };
+}
+
+function remainingTeamText(team) {
+  const { remainingBudget, remainingPlayers } = biddingBudget(team);
+  return `${money(remainingBudget)} left · ${remainingPlayers} ${remainingPlayers === 1 ? 'player' : 'players'} to buy`;
+}
+
+function bidLimitText(team) {
+  const { maxBid, reserve, playersAfterWin } = biddingBudget(team);
+  return reserve ? `Max bid ${money(maxBid)} · ${money(reserve)} reserved for ${playersAfterWin} more ${playersAfterWin === 1 ? 'player' : 'players'}`
+    : `Max bid ${money(maxBid)}`;
+}
+
 function bidControls(player) {
   const top = state.currentBid;
   const min = bidMin();
@@ -397,23 +418,25 @@ function bidControls(player) {
     <div class="stepper"><button type="button" class="btn" data-action="amountDown" aria-label="Lower bid by ${inc}">−</button>
     <input id="bid-amount" name="amount" type="number" step="1" min="${min}" max="1000000000" value="${min}" required aria-label="Bid amount">
     <button type="button" class="btn" data-action="amountUp" aria-label="Raise bid by ${inc}">+</button></div>
-    <div class="chips"><span class="small muted">Jump by</span>${[1,2,5,10].map(m => btn('+' + (inc*m).toLocaleString('en'), 'amountAdd', 'tiny', String(inc*m))).join('')}${btn('Reset','amountReset','tiny subtle')}</div></div>`;
+    <div class="chips"><span class="small muted">Jump by</span>${[1,2,5,10].map(m => btn('+' + (inc*m).toLocaleString('en'), 'amountAdd', 'tiny', String(inc*m))).join('')}${btn('Reset','amountReset','tiny subtle')}</div><p class="small muted" id="bid-limit" role="status"></p></div>`;
   if (host()) {
     // Step 1: pick the bidding team. Step 2: set the amount. Step 3: press the bid button, which names the chosen team.
     const chosen = chosenTeam();
     const teamBids = state.teams.length ? state.teams.map(team => {
       const isLeader = top?.teamId === team.id;
-      const full = roster(team).length >= state.settings.rosterSize;
+      const { remainingPlayers, maxBid } = biddingBudget(team);
+      const full = !remainingPlayers;
+      const limited = maxBid < min;
       const picked = chosen === team.id;
-      const note = picked ? 'Selected to bid' : isLeader ? 'Leading' : full ? 'Roster full' : `${money(state.settings.budget - spent(team))} left`;
-      return `<button type="button" class="team-bid${picked ? ' picked' : ''}${isLeader ? ' leader' : ''}" data-action="pickTeam" data-id="${esc(team.id)}" data-note="${esc(note)}" aria-pressed="${picked}" style="--team:${esc(team.color)}" ${isLeader || full ? 'disabled' : ''}>${teamMark(team)}<span class="grow"><strong>${esc(team.name)}</strong><small>${note}</small></span></button>`;
+      const note = picked ? 'Selected to bid' : isLeader ? 'Leading' : full ? 'Roster full' : limited ? `Cannot bid · ${bidLimitText(team)}` : bidLimitText(team);
+      return `<button type="button" class="team-bid${picked ? ' picked' : ''}${isLeader ? ' leader' : ''}" data-action="pickTeam" data-id="${esc(team.id)}" data-note="${esc(note)}" aria-pressed="${picked}" style="--team:${esc(team.color)}" ${isLeader || full || limited ? 'disabled' : ''}>${teamMark(team)}<span class="grow"><strong>${esc(team.name)}</strong><small>${remainingTeamText(team)}</small><small data-team-bid-note>${note}</small></span></button>`;
     }).join('') : empty('Add teams to start bidding.');
     const submit = `<button class="btn primary big-bid" id="bid-submit" data-team="${esc(chosen ?? '')}" ${chosen ? '' : 'disabled'}>${chosen ? `Place bid <span data-bid-label>${money(min)}</span> for ${esc(teamFor(chosen).name)}` : 'Pick the bidding team first'}</button>`;
     return { form: `<form id="bid-form" class="bid-panel"><div class="bid-teams-title">1. Who is bidding?</div><div class="team-bids">${teamBids}</div>${amountBox}${submit}</form>`, end };
   }
   const own = teamFor(state.teamId);
-  const info = own ? `<div class="small muted">${esc(own.name)} · ${money(state.settings.budget - spent(own))} left · ${roster(own).length}/${state.settings.rosterSize} players</div>` : '';
-  return { form: `<form id="bid-form" class="bid-panel">${info}${amountBox}<button class="btn primary big-bid" data-team="${esc(state.teamId)}" ${leading ? 'disabled' : ''}>${leading ? 'You’re leading' : `${top ? 'Raise to' : 'Bid'} <span data-bid-label>${money(min)}</span>`}</button></form>`, end };
+  const info = own ? `<div class="small muted">${esc(own.name)} · ${remainingTeamText(own)}</div>` : '';
+  return { form: `<form id="bid-form" class="bid-panel">${info}${amountBox}<button class="btn primary big-bid" id="bid-submit" data-team="${esc(state.teamId)}" ${leading ? 'disabled' : ''}>${leading ? 'You’re leading' : `${top ? 'Raise to' : 'Bid'} <span data-bid-label>${money(min)}</span>`}</button></form>`, end };
 }
 
 function lotPanel() {
@@ -436,7 +459,7 @@ const stagePhoto = (p) => p.photo
 function stageLeader() {
   const leader = state.currentBid ? teamFor(state.currentBid.teamId) : null;
   return leader
-    ? `<div class="stage-leader">${teamMark(leader)}<div><small>Leading team</small><strong>${esc(leader.name)}</strong></div></div>`
+    ? `<div class="stage-leader">${teamMark(leader)}<div><small>Leading team</small><strong>${esc(leader.name)}</strong><small>${remainingTeamText(leader)}</small></div></div>`
     : '<div class="stage-wait">Waiting for the first bid…</div>';
 }
 
@@ -518,6 +541,20 @@ function updateBidLabels() {
   if (!input) return;
   const text = `${state.settings.currency} ${(Number(input.value) || 0).toLocaleString('en')}`;
   document.querySelectorAll('[data-bid-label]').forEach(label => label.textContent = text);
+  const submit = $('bid-submit');
+  const team = teamFor(submit?.dataset.team);
+  if (team) {
+    const { remainingPlayers, maxBid } = biddingBudget(team);
+    const unavailable = !remainingPlayers || maxBid < bidMin() || Number(input.value) > maxBid;
+    const leading = state.currentBid?.teamId === team.id;
+    submit.disabled = leading || unavailable;
+    const limit = $('bid-limit');
+    if (limit) limit.innerHTML = !remainingPlayers ? 'Cannot bid: roster full.'
+      : `${unavailable && !leading ? 'Cannot bid: ' : ''}${bidLimitText(team)}`;
+  } else {
+    const limit = $('bid-limit');
+    if (limit) limit.textContent = '';
+  }
   paintDraft();
 }
 function setBid(value) {
@@ -538,7 +575,7 @@ function budgetRows() {
   return `<div class="team-list">${state.teams.map(team => {
     const used = spent(team);
     const reserved = state.currentBid?.teamId === team.id ? state.currentBid.amount : 0;
-    return `<div class="team-row" style="--team:${esc(team.color)}"><div class="team-top"><div class="team-title">${teamMark(team)}<strong>${esc(team.name)}</strong></div><span class="small muted">${roster(team).length}/${state.settings.rosterSize}</span></div><div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/budget*100)}"><span style="width:${used/budget*100}%"></span></div><div class="team-money"><span>Spent ${money(used)}</span><strong>${money(budget-used)} left</strong></div>${reserved ? `<span class="small muted">${money(reserved)} committed in current bid</span>` : ''}</div>`;
+    return `<div class="team-row" style="--team:${esc(team.color)}"><div class="team-top"><div class="team-title">${teamMark(team)}<strong>${esc(team.name)}</strong></div><span class="small muted">${roster(team).length}/${state.settings.rosterSize}</span></div><div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/budget*100)}"><span style="width:${used/budget*100}%"></span></div><div class="team-money"><span>Spent ${money(used)}</span><strong>${remainingTeamText(team)}</strong></div>${reserved ? `<span class="small muted">${money(reserved)} committed in current bid</span>` : ''}</div>`;
   }).join('')}</div>`;
 }
 
@@ -883,6 +920,7 @@ function render() {
   if (staged) { content.innerHTML = stageView(); updateBidLabels(); return; }
   const views = {'Live Auction':dashboard, Display:dashboard, 'Player Pool':players, Teams:teams, Results:results, 'Score Board':scoreBoard, Settings:settings};
   content.innerHTML = views[page]();
+  updateBidLabels();
 }
 
 function openForm(title, action, body, label='Save') {
@@ -1376,6 +1414,8 @@ document.addEventListener('submit',async event=>{
     } else if (formId==='bid-form') {
       const teamId = event.submitter?.dataset.team;
       if (!teamId) throw new Error('Pick the bidding team first.');
+      const team = teamFor(teamId);
+      if (team && Number(data.get('amount')) > biddingBudget(team).maxBid) throw new Error(`Cannot bid: ${bidLimitText(team)}`);
       const previousTeam = bidTeamId;
       bidTeamId = null;
       try {

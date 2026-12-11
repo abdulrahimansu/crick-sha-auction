@@ -348,6 +348,15 @@ function applyHostCommand(room, command) {
   }
 }
 
+function biddingBudget(settings, roster) {
+  const remainingBudget = settings.budget - roster.reduce((sum, item) => sum + item.soldFor, 0);
+  const remainingPlayers = Math.max(0, settings.rosterSize - roster.length);
+  const playersAfterWin = Math.max(0, remainingPlayers - 1);
+  const reserve = playersAfterWin * settings.basePrice;
+  return { remainingBudget, remainingPlayers, playersAfterWin, reserve,
+    maxBid: remainingPlayers ? Math.max(0, remainingBudget - reserve) : 0 };
+}
+
 function placeBid(room, teamId, playerId, amount) {
   const player = active(room, playerId);
   const team = room.teams.find((item) => item.id === teamId);
@@ -362,7 +371,11 @@ function placeBid(room, teamId, playerId, amount) {
   const roster = room.players.filter((item) => item.soldTo === teamId);
   need(roster.length < settings.rosterSize, 'This team\'s roster is full.');
   need(!player.icon || roster.filter((item) => item.icon).length < settings.iconLimit, 'This team has reached its icon limit.');
-  need(amount <= settings.budget - roster.reduce((sum, item) => sum + item.soldFor, 0), 'This bid exceeds the remaining team budget.');
+  const { maxBid, reserve, playersAfterWin } = biddingBudget(settings, roster);
+  const money = value => `${settings.currency} ${value.toLocaleString('en-US')}`;
+  need(amount <= maxBid, reserve
+    ? `Bid limit for ${team.name}: ${money(maxBid)}. Keep ${money(reserve)} for ${playersAfterWin} more ${playersAfterWin === 1 ? 'player' : 'players'} at base price.`
+    : `This bid exceeds the remaining team budget of ${money(maxBid)}.`);
   room.bids.push({ playerId: player.id, teamId: team.id, amount, at: nowIso() });
 }
 
@@ -445,6 +458,11 @@ function validateSettings(room, settings) {
       && roster.filter((player) => player.icon).length + (leading && leadingIcon ? 1 : 0) <= settings.iconLimit
       && roster.reduce((sum, player) => sum + player.soldFor, 0) + (leading ? lead.amount : 0) <= settings.budget,
     'New limits must cover completed sales and the leading bid.');
+    if (leading) {
+      const previous = biddingBudget(room.settings, roster).maxBid;
+      const next = biddingBudget(settings, roster).maxBid;
+      need(next >= Math.min(lead.amount, previous), 'The new settings would reduce the reserve available after the leading bid.');
+    }
   }
 }
 
@@ -481,7 +499,8 @@ function view(room, token, photoLinks = false) {
     } : null,
     role: host ? 'host' : teamId ? 'team' : 'spectator',
     teamId,
-    teams: room.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, captain: team.captain ?? null, token: host ? team.token : null })),
+    teams: room.teams.map((team) => ({ id: team.id, name: team.name, color: team.color, captain: team.captain ?? null, token: host ? team.token : null,
+      biddingBudget: biddingBudget(room.settings, room.players.filter(player => player.soldTo === team.id)) })),
     currentBid: room.activePlayer ? currentBid(room, room.activePlayer) : null,
     bids: room.activePlayer
       ? room.bids.filter((bid) => bid.playerId === room.activePlayer && (!lastResult || ms(bid.at) > ms(lastResult.at))).slice(-12).reverse()
