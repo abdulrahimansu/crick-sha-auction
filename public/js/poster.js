@@ -889,12 +889,12 @@ export async function teamAnnouncementPoster(state, team) {
 
   const cols = 5;
   const playerRows = Math.max(1, Math.ceil(others.length / cols));
-  const cardW = 204, cardH = 228, gapX = 18, gapY = 18;
-  const gridTop = 626;
+  const cardW = 208, cardH = 228, gapX = 18, gapY = 18;
+  const leaderTop = 258;
+  const gridTop = 610;
   const gridH = playerRows * cardH + Math.max(0, playerRows - 1) * gapY;
-  const staffTop = gridTop + gridH + 54;
-  const wishesTop = staffTop + 266;
-  const H = wishesTop + 260;
+  const wishesTop = gridTop + gridH + 54;
+  const H = wishesTop + 250;
 
   const [stadium, tournamentLogo, teamLogo, captainPhoto, otherPhotos, staffImages, wishImages] = await Promise.all([
     loadImage('/images/stadium.jpg'),
@@ -985,45 +985,81 @@ export async function teamAnnouncementPoster(state, team) {
   fit(ctx, team.name.toUpperCase(), bw - 48, 48, 900, 24);
   ctx.fillText(team.name.toUpperCase(), CENTER, by + 53);
 
-  // 3. Captain Spotlight (centered, bigger than squad cards)
-  const capW = 280, capH = 316, capX = CENTER - capW / 2, capY = 260;
+  // 3. Row 1: Left side = Chammu (bigger Captain card), Right side = Manager (2), Coach (1), Mentor (1)
+  const capW = 248, capH = 294, capX = 48, capY = leaderTop;
   ctx.save();
   ctx.shadowColor = 'rgba(255, 213, 74, 0.55)';
-  ctx.shadowBlur = 32;
-  roundRect(ctx, capX, capY, capW, capH, 20);
+  ctx.shadowBlur = 28;
+  roundRect(ctx, capX, capY, capW, capH, 18);
   ctx.fillStyle = '#12183a';
   ctx.fill();
   ctx.restore();
 
-  personPhoto(ctx, captainPhoto, captain?.name || 'Captain', capX, capY, capW, capH - 58, { radius: 18, ring: '#ffd54a' });
+  personPhoto(ctx, captainPhoto, captain?.name || 'Captain', capX, capY, capW, capH - 54, { radius: 16, ring: '#ffd54a' });
 
   // Captain gold badge pill
-  roundRect(ctx, CENTER - 96, capY + capH - 80, 192, 36, 18);
+  roundRect(ctx, capX + capW / 2 - 88, capY + capH - 74, 176, 34, 17);
   ctx.fillStyle = '#ffd54a';
   ctx.fill();
   ctx.fillStyle = '#1a1000';
   ctx.textAlign = 'center';
-  setFont(ctx, 21, 900);
+  setFont(ctx, 19, 900);
   spacing(ctx, '2px');
-  ctx.fillText('★ CAPTAIN ★', CENTER, capY + capH - 55);
+  ctx.fillText('★ CAPTAIN ★', capX + capW / 2, capY + capH - 50);
   spacing(ctx, '0px');
 
   // Captain name plate
-  roundRect(ctx, capX, capY + capH - 42, capW, 46, 12);
+  roundRect(ctx, capX, capY + capH - 40, capW, 44, 10);
   ctx.fillStyle = 'rgba(7, 15, 42, 0.94)';
   ctx.fill();
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = '#ffd54a';
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
-  fit(ctx, (captain?.name || 'Captain').toUpperCase(), capW - 20, 25, 900, 14);
-  ctx.fillText((captain?.name || 'Captain').toUpperCase(), CENTER, capY + capH - 11);
+  fit(ctx, (captain?.name || 'Captain').toUpperCase(), capW - 18, 22, 900, 14);
+  ctx.fillText((captain?.name || 'Captain').toUpperCase(), capX + capW / 2, capY + capH - 11);
+
+  // Right side of Captain: Manager (Ashraf, Ismail), Coach (Fayaz), Mentor (Althaf)
+  const mgmtX = capX + capW + 26;
+  const mgmtW = W - mgmtX - 48;
+  const mgmtGap = 16;
+  const mCardW = Math.floor((mgmtW - mgmtGap * (staff.length - 1)) / staff.length);
+  const mCardH = 246;
+  const mCardY = capY + 46;
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd54a';
+  setFont(ctx, 20, 900);
+  spacing(ctx, '4px');
+  ctx.fillText('TEAM MANAGEMENT', mgmtX + mgmtW / 2, capY + 26);
+  spacing(ctx, '0px');
+
+  staff.forEach((person, i) => {
+    const x = mgmtX + i * (mCardW + mgmtGap);
+    const photoH = mCardH - 56;
+    personPhoto(ctx, staffImages[i], person.name, x, mCardY, mCardW, photoH, { radius: 14, ring: '#ffd54a' });
+    roundRect(ctx, x, mCardY + photoH - 2, mCardW, 58, 10);
+    ctx.fillStyle = 'rgba(7, 14, 40, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 213, 74, 0.85)';
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd54a';
+    setFont(ctx, 14, 800);
+    spacing(ctx, '1.5px');
+    ctx.fillText(person.role.toUpperCase(), x + mCardW / 2, mCardY + photoH + 19);
+    spacing(ctx, '0px');
+    ctx.fillStyle = '#ffffff';
+    fit(ctx, person.name.toUpperCase(), mCardW - 14, 21, 900, 13);
+    ctx.fillText(person.name.toUpperCase(), x + mCardW / 2, mCardY + photoH + 45);
+  });
 
   // 4. Remaining Squad Players Grid (5 columns, clean white-bordered cards like sample)
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
-  setFont(ctx, 22, 800);
-  spacing(ctx, '4px');
-  ctx.fillText('TEAM SQUAD', CENTER, gridTop - 16);
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  setFont(ctx, 24, 900);
+  spacing(ctx, '5px');
+  ctx.fillText('TEAM SQUAD', CENTER, gridTop - 18);
   spacing(ctx, '0px');
 
   for (let r = 0; r < playerRows; r++) {
@@ -1050,31 +1086,7 @@ export async function teamAnnouncementPoster(state, team) {
     });
   }
 
-  // 5. Team Management & Staff (Manager: Ashraf & Ismail, Coach: Fayaz, Mentor: Althaf)
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffd54a';
-  setFont(ctx, 26, 900);
-  spacing(ctx, '5px');
-  ctx.fillText('TEAM MANAGEMENT', CENTER, staffTop);
-  spacing(ctx, '0px');
-
-  const staffGap = 250;
-  const staffStartX = CENTER - ((staff.length - 1) * staffGap) / 2;
-  staff.forEach((person, i) => {
-    const cx = staffStartX + i * staffGap;
-    personPhoto(ctx, staffImages[i], person.name, cx - 74, staffTop + 22, 148, 148, { circle: true, ring: '#ffd54a' });
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd54a';
-    setFont(ctx, 18, 800);
-    spacing(ctx, '2px');
-    ctx.fillText(person.role.toUpperCase(), cx, staffTop + 196);
-    spacing(ctx, '0px');
-    ctx.fillStyle = '#ffffff';
-    fit(ctx, person.name.toUpperCase(), 220, 26, 900, 16);
-    ctx.fillText(person.name.toUpperCase(), cx, staffTop + 228);
-  });
-
-  // 6. Best Wishes (Bilal, Muneer, Nislim)
+  // 5. Best Wishes (Bilal, Muneer, Nislim)
   ctx.textAlign = 'center';
   ctx.fillStyle = '#7dffb3';
   setFont(ctx, 24, 900);
