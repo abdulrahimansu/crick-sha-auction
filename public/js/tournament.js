@@ -107,7 +107,7 @@ export function openTournament(dialog, roomId, request) {
       <h3 class="wide">Schedule ${code}</h3>
       <label class="control">Date and time<input type="datetime-local" name="date" value="${esc(m.schedule?.date)}"></label>
       <label class="control">Venue<input name="venue" maxlength="100" value="${esc(m.schedule?.venue)}"></label>
-      <label class="control">Allocated overs<input type="number" min="1" max="50" name="overs" value="${m.schedule?.overs ?? 10}" required></label>
+      <label class="control">Allocated overs<input type="number" min="1" max="50" name="overs" value="${m.schedule?.overs ?? 4}" required></label>
       <button class="btn primary">Save schedule</button></form>`;
     const r = m.draft || m.confirmed || {};
     return `<form data-tm-form="result" data-code="${code}" class="form-grid"><h3 class="wide">${m.confirmed ? 'Correct' : 'Enter'} result · ${code}</h3>

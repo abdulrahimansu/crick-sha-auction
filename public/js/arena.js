@@ -809,7 +809,7 @@ function scoreBoard() {
           ${field('Match title (optional)','title','','text',{max:60,wide:true})}
           <label class="control">Team A<select name="teamA">${eligible.map((t,i)=>`<option value="${esc(t.id)}" ${i===0?'selected':''}>${esc(t.name)} (${roster(t).length} players)</option>`).join('')}</select></label>
           <label class="control">Team B<select name="teamB">${eligible.map((t,i)=>`<option value="${esc(t.id)}" ${i===1?'selected':''}>${esc(t.name)} (${roster(t).length} players)</option>`).join('')}</select></label>
-          ${field('Overs per innings','overs',10,'number',{required:true,min:1,max:50})}
+          ${field('Overs per innings','overs',4,'number',{required:true,min:1,max:50})}
           <button class="btn primary wide">Create match</button></form>
           <p class="muted small">Players come from each team’s squad. After creating a match, copy its scorer link and send it to whoever will keep score. They do not need a login.</p>`
       : empty('At least two teams with two or more players each are needed to create a match. Teams and squads come from the auction.'))

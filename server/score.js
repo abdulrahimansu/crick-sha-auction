@@ -219,7 +219,7 @@ async function create(roomId, tokens, body) {
   need(tokens.some((token) => sameSecret(token, room.hostToken)), 'Only the auction host can create matches.');
   // Deleted matches are only hidden (they still count towards the account's usage), so they are not part of the room's own cap.
   const everything = await (await matches()).find({ roomId }, { projection: { deleted: 1 } }).toArray();
-  const overs = Number(body.overs ?? 10);
+  const overs = Number(body.overs ?? 4);
   need(Number.isInteger(overs) && overs >= 1 && overs <= 50, 'Overs per innings must be a whole number from 1 to 50.');
   if (body.fixtures !== undefined) return createFixtureMatches(room, body, everything, overs);
   const count = everything.filter((doc) => !doc.deleted).length;
