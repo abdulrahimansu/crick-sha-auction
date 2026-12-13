@@ -297,12 +297,23 @@ function scorerArea() {
   if (!match.canScore) return '';
   const inn = current();
   if (match.status === 'Upcoming') {
-    return match.fixture ? panel('Start fixture', `<form id="fixture-start-form" class="sb-form" data-draft>
-      <label class="control">Overs per innings<input name="overs" type="number" min="1" max="50" required value="${esc(draft.overs ?? match.tournamentScheduledOvers ?? '')}"></label>
-      <label class="control">Toss won by<select name="toss" required>${options(match.teams, draft.toss || '', 'Select toss winner')}</select></label>
-      <label class="control">Elected to<select name="choice" required>${options([{ id: 'bat', name: 'Bat first' }, { id: 'bowl', name: 'Bowl first' }], draft.choice || '', 'Select decision')}</select></label>
-      <button class="btn primary wide">Start scoring</button></form>
-      <p class="small muted">The opening batters and bowler come from the squad order.</p>`) : startForm();
+    if (match.fixture) {
+      const t0 = match.teams[0];
+      const toss = draft.toss && match.teams.some(t => t.id === draft.toss) ? draft.toss : t0.id;
+      const choice = draft.choice === 'bowl' ? 'bowl' : 'bat';
+      const batting = choice === 'bat' ? teamById(toss) : otherTeam(toss);
+      const bowling = otherTeam(batting.id);
+      return panel('Start fixture', `<form id="fixture-start-form" class="sb-form" data-draft>
+        <label class="control">Overs per innings<input name="overs" type="number" min="1" max="50" required value="${esc(draft.overs ?? match.tournamentScheduledOvers ?? match.overs ?? 4)}"></label>
+        <label class="control">Toss won by<select name="toss" data-rerender required>${options(match.teams, toss)}</select></label>
+        <label class="control">Elected to<select name="choice" data-rerender required><option value="bat" ${choice === 'bat' ? 'selected' : ''}>Bat first</option><option value="bowl" ${choice === 'bowl' ? 'selected' : ''}>Bowl first</option></select></label>
+        <p class="small muted wide">${esc(batting.name)} bat first.</p>
+        ${pick('striker', `Opening batter on strike (${esc(batting.name)})`, batting.players, 0)}
+        ${pick('nonStriker', 'Opening batter at the other end', batting.players, 1)}
+        ${pick('bowler', `Opening bowler (${esc(bowling.name)})`, bowling.players, 0)}
+        <button class="btn primary wide">Start scoring</button></form>`);
+    }
+    return startForm();
   }
   if (match.status === 'Finished') return match.canStartSuperOver ? followingInningsForm(true) : '';
   if (match.awaitingSecondInnings) return followingInningsForm();
@@ -516,7 +527,8 @@ document.addEventListener('submit', async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
   if (form.id === 'fixture-start-form') {
-    if (await act({ action: 'startFixture', overs: Number(data.overs), tossWinner: data.toss, choice: data.choice }, 'Match started.')) draft = {};
+    if (data.striker === data.nonStriker) { toast('Choose two different opening batters.', true); return; }
+    if (await act({ action: 'startFixture', overs: Number(data.overs), tossWinner: data.toss, choice: data.choice, striker: data.striker, nonStriker: data.nonStriker, bowler: data.bowler }, 'Match started.')) draft = {};
     return;
   }
   if (form.id === 'wicket-form') {

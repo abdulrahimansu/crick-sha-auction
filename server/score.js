@@ -345,7 +345,9 @@ function startFixtureMatch(match, cmd) {
   need(batting.players.length >= 2 && bowling.players.length >= 2, 'Both teams need at least two players.');
   startMatch(match, {
     tossWinner: cmd.tossWinner, choice: cmd.choice,
-    striker: batting.players[0].id, nonStriker: batting.players[1].id, bowler: bowling.players[0].id
+    striker: cmd.striker || batting.players[0].id,
+    nonStriker: cmd.nonStriker || batting.players[1].id,
+    bowler: cmd.bowler || bowling.players[0].id
   });
   match.overs = overs;
 }
