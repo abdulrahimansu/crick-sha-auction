@@ -303,7 +303,7 @@ function openAuction(auctionId) {
 function header() {
   $('page-name').textContent = page;
   const available = (state.kind === 'tournament' ? sections.filter(([,name]) => ['Teams','Score Board','Sponsors','Settings'].includes(name)) : sections).filter(([,name]) => name !== 'Score Board' || state.features?.scorecard !== false);
-  const nav = host() ? available : available.filter(([,name]) => ['Live Auction','Teams','Results','Score Board'].includes(name));
+  const nav = host() ? available : available.filter(([,name]) => (state.role === 'host' ? ['Live Auction','Player Pool','Teams','Results','Score Board','Sponsors'] : ['Live Auction','Teams','Results','Score Board']).includes(name));
   $('nav').innerHTML = nav.map(([symbol,name]) => `<button class="nav-btn ${page === name ? 'active' : ''}" type="button" data-page="${name}" ${page === name ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${symbol}</span>${name}</button>`).join('');
   $('side-bottom').innerHTML = host() ? btn('My account','home','subtle') : state.role === 'host' ? btn('My account','home','subtle') : esc(teamFor(state.teamId)?.name || 'Spectator view');
   $('top-actions').innerHTML = host()
@@ -631,13 +631,13 @@ function playerCards() {
     const team = p.soldTo ? teamFor(p.soldTo) : null;
     const isCap = !!(p.isCaptain || (team && team.captain === p.id));
     const sold = p.soldTo ? `${esc(team?.name)} · ${p.assigned ? 'Icon' : isCap && !p.soldFor ? 'CAPTAIN' : money(p.soldFor)}` : '—';
-    const actions = `${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}`;
+    const actions = host() ? `${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}` : '';
     return `<tr><td class="muted">${i + 1}</td><td><div class="player-cell">${avatar(p)}<strong title="${esc(p.name)}">${esc(p.name)}</strong>${p.icon ? badge('★','icon') : isCap ? badge('CAPTAIN','Held') : ''}</div></td><td title="${esc(meta)}">${esc(meta)}</td><td class="small" title="${esc(styles(p))}">${esc(styles(p)) || '—'}</td><td class="small">${phone}</td><td>${badge(status, status === 'Live' ? 'live' : status)}</td><td class="small" title="${sold.replace(/<[^>]*>/g,'')}">${sold}</td><td><div class="actions">${actions}</div></td></tr>`;
   }).join('')}</tbody></table></section>`;
 }
 function registrationPanel() {
   const reg = state.registration;
-  if (!reg || state.features?.registration === false) return '';
+  if (!host() || !reg || state.features?.registration === false) return '';
   const open = reg.open && !reg.status;
   const note = reg.status ?? 'Players who use the link are added to this list automatically. Registration stays open while bidding runs and closes by itself when the player limit is reached.';
   return `<div style="margin-bottom:16px">${panel('Player registration',
@@ -647,7 +647,7 @@ function registrationPanel() {
 
 function players() {
   const icons = state.players.filter(p => p.icon).length;
-  return registrationPanel() + heading('Player Pool', `${state.players.length}/${state.settings.playerCount} players · ${icons}/${state.settings.iconCount} icon players`,`<div class="actions">${btn('Player list (PDF)','exportPlayersPdf','subtle','',!state.players.length)}${btn('Shuffle','shuffle','subtle', '', state.players.length < 2)}${btn('Add player','addPlayer','primary')}</div>`) +
+  return registrationPanel() + heading('Player Pool', `${state.players.length}/${state.settings.playerCount} players · ${icons}/${state.settings.iconCount} icon players`,`<div class="actions">${btn('Player list (PDF)','exportPlayersPdf','subtle','',!state.players.length)}${host() ? `${btn('Shuffle','shuffle','subtle', '', state.players.length < 2)}${btn('Add player','addPlayer','primary')}` : ''}</div>`) +
     `<div class="filters"><input id="player-filter" class="search" type="search" aria-label="Search players" placeholder="Search by name, club or style" value="${esc(filter)}"><label class="control"><select id="pool-status" class="filter-select" aria-label="Player status"><option value="">All statuses</option>${['Available','Live','Held','Unsold','Sold'].map(s=>`<option ${s===poolStatus?'selected':''}>${s}</option>`).join('')}</select></label></div><div id="player-cards">${playerCards()}</div>`;
 }
 
@@ -996,7 +996,7 @@ function render() {
   updatePending = false;
   content.setAttribute('aria-busy','false');
   if (watching) { renderViewer(); return; }
-  if (!host() && ['Player Pool','Settings'].includes(page)) page = 'Live Auction';
+  if (!host() && (state.role !== 'host' ? ['Player Pool','Sponsors','Settings'] : ['Settings']).includes(page)) page = 'Live Auction';
   // A tournament has no bidding, so it opens on its teams.
   if (state.kind === 'tournament' && ['Live Auction','Display','Player Pool','Results'].includes(page)) page = 'Teams';
   if (page === 'Score Board' && state.features?.scorecard === false) page = 'Teams';
