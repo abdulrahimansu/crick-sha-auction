@@ -1,6 +1,6 @@
 import { openTournament } from '/js/tournament.js';
 import { generateFixtures } from '/js/fixtures.js';
-import { soldPoster, squadPoster, topBuyResult, canvasBlob, orderSquad } from '/js/poster.js';
+import { soldPoster, squadPoster, sponsorPoster, SPONSOR_THEMES, topBuyResult, canvasBlob, orderSquad } from '/js/poster.js';
 import { buildXlsx, buildPdf, buildListPdf, saveBlob } from '/js/export.js';
 import { readFileRows, squadsFromSheet, squadFromText, squadTemplate } from '/js/import.js';
 
@@ -35,7 +35,7 @@ let updatePending = false;
 let busy = false;
 let editing = false;
 let toastTimer;
-const sections = [['◉','Live Auction'],['♙','Player Pool'],['◈','Teams'],['▤','Results'],['◔','Score Board'],['⚙','Settings']];
+const sections = [['◉','Live Auction'],['♙','Player Pool'],['◈','Teams'],['▤','Results'],['◔','Score Board'],['★','Sponsors'],['⚙','Settings']];
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const initial = (name) => name.split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase();
 const money = (value) => `${esc(state.settings.currency)} ${Number(value).toLocaleString('en')}`;
@@ -79,7 +79,7 @@ const playerFor = (playerId) => state.players.find(player => player.id === playe
 const roster = (team) => state.players.filter(player => player.soldTo === team.id);
 // Squads read Icon first, then Captain, then the other players.
 const squadOf = (team) => orderSquad(roster(team), team);
-const roleOf = (p, team) => p.icon ? 'Icon' : team?.captain === p.id ? 'Captain' : 'Player';
+const roleOf = (p, team) => p.icon ? 'Icon' : (p.isCaptain || team?.captain === p.id) ? 'Captain' : 'Player';
 // The captain can still be chosen after the host has finished the auction.
 const canCaptain = () => state?.role === 'host' && (!state.locked || state.completed);
 const iconCandidates = () => state.players.filter(p => p.status !== 'Sold' && p.id !== state.activePlayer);
@@ -88,7 +88,7 @@ function canSetIcon(team) {
   const squad = roster(team), s = state.settings;
   return s.iconLimit > 0 && squad.filter(p => p.icon).length < s.iconLimit && squad.length < s.rosterSize && iconCandidates().length > 0;
 }
-const rolePill = (p, team) => p.icon ? ' ' + badge('★ ICON','icon') : team.captain === p.id ? ' ' + badge('CAPTAIN','Held') : '';
+const rolePill = (p, team) => p.icon ? ' ' + badge('★ ICON','icon') : (p.isCaptain || team?.captain === p.id) ? ' ' + badge('CAPTAIN','Held') : '';
 function squadActions(p, team) {
   const parts = [];
   const assignedCaptain = playerFor(team.captain)?.preassignedCaptain;
@@ -302,7 +302,7 @@ function openAuction(auctionId) {
 
 function header() {
   $('page-name').textContent = page;
-  const available = (state.kind === 'tournament' ? sections.filter(([,name]) => ['Teams','Score Board','Settings'].includes(name)) : sections).filter(([,name]) => name !== 'Score Board' || state.features?.scorecard !== false);
+  const available = (state.kind === 'tournament' ? sections.filter(([,name]) => ['Teams','Score Board','Sponsors','Settings'].includes(name)) : sections).filter(([,name]) => name !== 'Score Board' || state.features?.scorecard !== false);
   const nav = host() ? available : available.filter(([,name]) => ['Live Auction','Teams','Results','Score Board'].includes(name));
   $('nav').innerHTML = nav.map(([symbol,name]) => `<button class="nav-btn ${page === name ? 'active' : ''}" type="button" data-page="${name}" ${page === name ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${symbol}</span>${name}</button>`).join('');
   $('side-bottom').innerHTML = host() ? btn('My account','home','subtle') : state.role === 'host' ? btn('My account','home','subtle') : esc(teamFor(state.teamId)?.name || 'Spectator view');
@@ -628,9 +628,11 @@ function playerCards() {
     const meta = [p.club, p.place].filter(Boolean).join(' · ') || '—';
     const status = playerStatus(p);
     const phone = p.phone ? `<a href="tel:${esc(p.phone.replace(/[^0-9+]/g,''))}">${esc(p.phone)}</a>` : '—';
-    const sold = p.soldTo ? `${esc(teamFor(p.soldTo)?.name)} · ${p.assigned ? 'Icon' : money(p.soldFor)}` : '—';
+    const team = p.soldTo ? teamFor(p.soldTo) : null;
+    const isCap = !!(p.isCaptain || (team && team.captain === p.id));
+    const sold = p.soldTo ? `${esc(team?.name)} · ${p.assigned ? 'Icon' : isCap && !p.soldFor ? 'CAPTAIN' : money(p.soldFor)}` : '—';
     const actions = `${btn('Edit','editPlayer','tiny',p.id,p.status === 'Sold' || p.id === state.activePlayer)}${btn('Open lot','start','tiny primary',p.id,p.status === 'Sold' || !!state.activePlayer)}${(p.status !== 'Available' || state.results.some(x=>x.playerId===p.id)) && p.id !== state.activePlayer ? btn('Make unbid','resetPlayer','tiny gold',p.id) : ''}${p.id !== state.activePlayer ? btn('Delete','removePlayer','tiny rose',p.id) : ''}`;
-    return `<tr><td class="muted">${i + 1}</td><td><div class="player-cell">${avatar(p)}<strong title="${esc(p.name)}">${esc(p.name)}</strong>${p.icon ? badge('★','icon') : ''}</div></td><td title="${esc(meta)}">${esc(meta)}</td><td class="small" title="${esc(styles(p))}">${esc(styles(p)) || '—'}</td><td class="small">${phone}</td><td>${badge(status, status === 'Live' ? 'live' : status)}</td><td class="small" title="${sold.replace(/<[^>]*>/g,'')}">${sold}</td><td><div class="actions">${actions}</div></td></tr>`;
+    return `<tr><td class="muted">${i + 1}</td><td><div class="player-cell">${avatar(p)}<strong title="${esc(p.name)}">${esc(p.name)}</strong>${p.icon ? badge('★','icon') : isCap ? badge('CAPTAIN','Held') : ''}</div></td><td title="${esc(meta)}">${esc(meta)}</td><td class="small" title="${esc(styles(p))}">${esc(styles(p)) || '—'}</td><td class="small">${phone}</td><td>${badge(status, status === 'Live' ? 'live' : status)}</td><td class="small" title="${sold.replace(/<[^>]*>/g,'')}">${sold}</td><td><div class="actions">${actions}</div></td></tr>`;
   }).join('')}</tbody></table></section>`;
 }
 function registrationPanel() {
@@ -919,6 +921,76 @@ function renderViewer() {
   });
 }
 
+// ---- Sponsors: upload sponsor photo + name and generate Official Sponsor posters ----------------
+let sponsorDraft = { name: 'RAZZAQ AMBAR', title: 'Official Sponsor', date: '18 Dec 2026', time: '12 AM', place: 'Amerath', theme: 'royal', tournamentName: '', photo: '/images/sponsor-razzaq.png' };
+function sponsorStorageKey() { return `cricksha:sponsors:${state?.id || 'default'}`; }
+function loadSponsors() {
+  try {
+    const raw = localStorage.getItem(sponsorStorageKey());
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [{ id: 'razzaq-ambar', name: 'RAZZAQ AMBAR', title: 'Official Sponsor', date: '18 Dec 2026', time: '12 AM', place: 'Amerath', theme: 'royal', tournamentName: state?.settings?.name || '', photo: '/images/sponsor-razzaq.png' }];
+}
+function saveSponsors(list) {
+  try { localStorage.setItem(sponsorStorageKey(), JSON.stringify(list)); } catch {}
+}
+function readSponsorForm() {
+  const form = $('sponsor-form');
+  if (!form) return sponsorDraft;
+  const fd = new FormData(form);
+  sponsorDraft = {
+    name: String(fd.get('name') || '').trim() || 'RAZZAQ AMBAR',
+    title: String(fd.get('title') || '').trim() || 'Official Sponsor',
+    date: String(fd.get('date') || '').trim(),
+    time: String(fd.get('time') || '').trim(),
+    place: String(fd.get('place') || '').trim(),
+    theme: String(fd.get('theme') || 'royal'),
+    tournamentName: String(fd.get('tournamentName') || '').trim() || state?.settings?.name || '',
+    photo: sponsorDraft.photo || ''
+  };
+  return sponsorDraft;
+}
+function sponsorsView() {
+  const tourName = sponsorDraft.tournamentName || state.settings.name || '';
+  const list = loadSponsors();
+  const preview = sponsorDraft.photo
+    ? `<img src="${esc(sponsorDraft.photo)}" alt="${esc(sponsorDraft.name)}" class="avatar" style="width:96px;height:96px;border-radius:14px;object-fit:cover;object-position:center 15%;">`
+    : `<div class="avatar" style="width:96px;height:96px;border-radius:14px;display:grid;place-items:center;font-weight:800;font-size:28px;">${esc((sponsorDraft.name || 'S')[0].toUpperCase())}</div>`;
+  const cards = list.length ? `<section class="card-grid" style="margin-top:16px;">${list.map(sp => `
+    <article class="panel" style="display:flex;gap:14px;align-items:center;padding:14px;">
+      ${sp.photo ? `<img src="${esc(sp.photo)}" alt="${esc(sp.name)}" class="avatar" style="width:68px;height:68px;border-radius:12px;object-fit:cover;object-position:center 15%;">` : `<div class="avatar" style="width:68px;height:68px;border-radius:12px;display:grid;place-items:center;font-weight:800;">${esc((sp.name||'S')[0].toUpperCase())}</div>`}
+      <div style="flex:1;min-width:0;">
+        <strong>${esc(sp.name)}</strong>
+        <div class="small muted">${esc(sp.title || 'Official Sponsor')} · ${esc(sp.tournamentName || state.settings.name)}</div>
+        <div class="actions" style="margin-top:8px;">${btn('Generate poster','sponsorPosterItem','tiny primary',sp.id)}${btn('Remove','removeSponsor','tiny',sp.id)}</div>
+      </div>
+    </article>`).join('')}</section>` : '';
+  return heading('Sponsors', 'Upload a sponsor photo and name to generate an Official Sponsor poster with your tournament branding.') +
+    `<section class="panel" style="padding:18px;">
+      <form id="sponsor-form" class="form-grid" onsubmit="return false;">
+        ${field('Sponsor name','name',sponsorDraft.name,'text',{required:true})}
+        ${field('Sponsor title','title',sponsorDraft.title,'text')}
+        ${field('Tournament name','tournamentName',tourName,'text')}
+        ${field('Date','date',sponsorDraft.date,'text')}
+        ${field('Time','time',sponsorDraft.time,'text')}
+        ${field('Place','place',sponsorDraft.place,'text')}
+        <label class="control">Poster theme
+          <select name="theme">${Object.entries(SPONSOR_THEMES).map(([key, t]) => `<option value="${key}" ${sponsorDraft.theme === key ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
+        </label>
+        <label class="control wide">Sponsor photo
+          <input id="sponsor-photo-input" type="file" accept="image/*">
+        </label>
+        <div class="wide" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          ${preview}
+          <div class="actions">
+            ${btn('Generate Sponsor Poster','generateSponsorPoster','primary')}
+            ${btn('Save to Sponsors List','saveSponsor','subtle')}
+          </div>
+        </div>
+      </form>
+    </section>` + cards;
+}
+
 function render() {
   if (!state) return;
   updatePending = false;
@@ -945,7 +1017,7 @@ function render() {
   document.body.classList.toggle('stage-on', staged);
   if (celebrationOn) { content.innerHTML = celebrationView(); return; }
   if (staged) { content.innerHTML = stageView(); updateBidLabels(); return; }
-  const views = {'Live Auction':dashboard, Display:dashboard, 'Player Pool':players, Teams:teams, Results:results, 'Score Board':scoreBoard, Settings:settings};
+  const views = {'Live Auction':dashboard, Display:dashboard, 'Player Pool':players, Teams:teams, Results:results, 'Score Board':scoreBoard, Sponsors:sponsorsView, Settings:settings};
   content.innerHTML = views[page]();
   updateBidLabels();
 }
@@ -1170,7 +1242,7 @@ async function exportTeamsPdf() {
           summary: `${squad.length}/${s.rosterSize} players · spent ${plainMoney(used)} · left ${plainMoney(s.budget - used)}`,
           rows: squad.map((p, i) => {
             const role = roleOf(p, team);
-            return [i + 1, p.name + (role === 'Player' ? '' : `  (${role.toUpperCase()})`), [p.club, p.place].filter(Boolean).join(' · '), styles(p), p.assigned ? 'ICON' : plainMoney(p.soldFor)];
+            return [i + 1, p.name + (role === 'Player' ? '' : `  (${role.toUpperCase()})`), [p.club, p.place].filter(Boolean).join(' · '), styles(p), p.assigned ? 'ICON' : (p.isCaptain || team.captain === p.id) && !p.soldFor ? 'CAPTAIN' : plainMoney(p.soldFor)];
           })
         };
       })
@@ -1358,6 +1430,28 @@ const handlers = {
   resultPoster:target=>{ const row = state.results[Number(target)]; if (row) openSoldPoster(row); },
   topPoster:()=>{ const top = topBuyResult(state); if (top) openSoldPoster(top, 'HIGHEST BID'); else toast('No player has been sold yet.', true); },
   squadPoster:target=>{ const team = teamFor(target); if (team) openPoster(team.name + ' squad', () => squadPoster(state, team), `squad-${safeName(team.name)}.png`); },
+  generateSponsorPoster:()=>{
+    const sp = readSponsorForm();
+    openPoster(`${sp.name} · ${sp.title}`, () => sponsorPoster(state, sp), `sponsor-${safeName(sp.name)}.png`);
+  },
+  saveSponsor:()=>{
+    const sp = readSponsorForm();
+    const list = loadSponsors();
+    const id = 'sp-' + Date.now();
+    list.unshift({ ...sp, id });
+    saveSponsors(list);
+    toast(`Saved ${sp.name} to Sponsors.`);
+    render();
+  },
+  sponsorPosterItem:target=>{
+    const sp = loadSponsors().find(item => item.id === target);
+    if (sp) openPoster(`${sp.name} · ${sp.title || 'Official Sponsor'}`, () => sponsorPoster(state, sp), `sponsor-${safeName(sp.name)}.png`);
+  },
+  removeSponsor:target=>{
+    const list = loadSponsors().filter(item => item.id !== target);
+    saveSponsors(list);
+    render();
+  },
   posterDownload:async()=>{
     try {
       const url = URL.createObjectURL(await posterBlob());
@@ -1409,6 +1503,14 @@ content.addEventListener('change',event=>{
   if (event.target.id==='pool-status') {
     poolStatus=event.target.value;
     $('player-cards').innerHTML=playerCards();
+  }
+  if (event.target.id==='sponsor-photo-input') {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    readSponsorForm();
+    const reader = new FileReader();
+    reader.onload = () => { sponsorDraft.photo = String(reader.result || ''); render(); };
+    reader.readAsDataURL(file);
   }
 });
 document.addEventListener('submit',async event=>{

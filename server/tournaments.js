@@ -90,19 +90,29 @@ function normalizeResult(input, match, doc) {
     battingFirst: input.battingFirst || null, tieBreak: !difference && !!winner };
 }
 
-async function change(roomId, actor, body) {
-  const db = await getDb();
+async function withOptionalTransaction(db, work) {
   const session = db.client.startSession();
   try {
-    await session.withTransaction(async () => {
-      const rooms = db.collection('auctions'), tournaments = db.collection('tournaments'), scores = db.collection('matches');
-      const room = await rooms.findOne({ _id: roomId }, { session, projection: {
-        hostToken: 1, accountId: 1, teams: 1, 'players.id': 1, 'players.name': 1, 'players.soldTo': 1
-      } });
-      if (!room) throw notFound('This auction link does not exist.');
-      if (!permissions(room, actor)) throw forbidden('Only the auction host or site administrator can manage this tournament.');
-      let t = await tournaments.findOne({ _id: roomId }, { session });
-      const options = { session };
+    await session.withTransaction(() => work(session));
+  } catch (error) {
+    if (error?.code !== 20 && !/Transaction numbers are only allowed/i.test(String(error?.message))) throw error;
+    await work(null);
+  } finally {
+    await session.endSession();
+  }
+}
+
+async function change(roomId, actor, body) {
+  const db = await getDb();
+  await withOptionalTransaction(db, async (session) => {
+    const options = session ? { session } : {};
+    const rooms = db.collection('auctions'), tournaments = db.collection('tournaments'), scores = db.collection('matches');
+    const room = await rooms.findOne({ _id: roomId }, { ...options, projection: {
+      hostToken: 1, accountId: 1, teams: 1, 'players.id': 1, 'players.name': 1, 'players.soldTo': 1
+    } });
+    if (!room) throw notFound('This auction link does not exist.');
+    if (!permissions(room, actor)) throw forbidden('Only the auction host or site administrator can manage this tournament.');
+    let t = await tournaments.findOne({ _id: roomId }, options);
       const actorName = actor.owner ? 'Site administrator' : 'Auction host';
       const audit = (action, data) => t.audit.push({ action, actor: actorName, at: new Date().toISOString(), ...data });
       const teamFor = (id, i) => {
@@ -234,8 +244,7 @@ async function change(roomId, actor, body) {
         } else throw notFound('Unknown tournament action.');
       }
       await tournaments.replaceOne({ _id: roomId }, t, options);
-    });
-  } finally { await session.endSession(); }
+  });
   return read(roomId, actor);
 }
 
