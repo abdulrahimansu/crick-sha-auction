@@ -37,9 +37,10 @@ const newTeam = (fields = {}) => ({ id: guid(), name: '', color: '#8b5cf6', toke
 
 const auctions = () => collection('auctions');
 
-async function loadRoom(id) {
+async function loadRoom(id, { omitPhotos = false } = {}) {
   if (!isGuid(id)) throw notFound('This auction link does not exist.');
-  const doc = await (await auctions()).findOne({ _id: id });
+  const options = omitPhotos ? { projection: { 'players.photo': 0 } } : undefined;
+  const doc = await (await auctions()).findOne({ _id: id }, options);
   if (!doc) throw notFound('This auction link does not exist.');
   const { _id, ...room } = doc;
   room.teams ||= [];
@@ -56,8 +57,17 @@ async function loadRoom(id) {
   return room;
 }
 
+/** Stamps photoVer hashes on players so read(?photos=urls) can omit players.photo from MongoDB reads. */
+function stampPhotoVersions(room) {
+  for (const player of (room.players || [])) {
+    player.photoVer = player.photo ? photoVersion(player.photo) : '';
+  }
+  room.photoVerReady = true;
+}
+
 /** Writes the auction. With `expected`, it only succeeds if nobody changed the auction since it was loaded. */
 async function saveRoom(room, expected) {
+  stampPhotoVersions(room);
   const checked = expected !== undefined;
   const result = await (await auctions()).replaceOne(
     checked ? { _id: room.id, revision: expected } : { _id: room.id },
@@ -122,6 +132,17 @@ async function summaries(ids) {
 async function read(id, token, since, photoLinks = false) {
   // Polling clients usually have the latest revision already, so check it without loading the whole auction.
   if (since !== null && since !== undefined && (await revisionOf(id)) === since) return null;
+  if (photoLinks) {
+    const light = await loadRoom(id, { omitPhotos: true });
+    if (light.photoVerReady) return view(light, token, true);
+    // One-time backfill for rooms saved before photoVerReady existed so all future reads stay tiny.
+    const full = await loadRoom(id);
+    stampPhotoVersions(full);
+    await (await auctions()).updateOne({ _id: id }, {
+      $set: { photoVerReady: true, players: full.players }
+    });
+    return view(full, token, true);
+  }
   return view(await loadRoom(id), token, photoLinks);
 }
 
@@ -505,8 +526,10 @@ function view(room, token, photoLinks = false) {
     id: room.id, demo: !!room.demo, kind: room.kind === 'tournament' ? 'tournament' : 'auction', revision: room.revision, settings: room.settings,
     players: room.players.map(player => {
       const visible = host ? player : { ...player, phone: '' };
-      if (!photoLinks || !player.photo) return visible;
-      const photo = `/api/auctions/${room.id}/photo/${encodeURIComponent(player.id)}?v=${photoVersion(player.photo)}`;
+      if (!photoLinks) return visible;
+      const ver = player.photoVer || (player.photo ? photoVersion(player.photo) : '');
+      if (!ver) return { ...visible, photo: '' };
+      const photo = `/api/auctions/${room.id}/photo/${encodeURIComponent(player.id)}?v=${ver}`;
       return { ...visible, photo };
     }),
     activePlayer: room.activePlayer ?? null, introducingPlayer: !!(room.activePlayer && room.introducingPlayer), results: room.results,
