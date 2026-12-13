@@ -805,6 +805,208 @@ export async function sponsorPoster(state, sponsor = {}) {
   return canvas;
 }
 
+// ---- Team announcement: captain spotlight, staff and best wishes ------------------------------
+// Photo/logo paths for each team. A missing file just shows a placeholder, so the layout always renders.
+// `crop` (source pixels) lets a photo be framed without editing the image file.
+export const TEAM_ANNOUNCEMENTS = {
+  'NFC Arimala': {
+    logo: '/images/team-nfc-arimala/logo-nfc-arimala.png',
+    manager: [
+      { name: 'Ashraf', photo: '/images/team-nfc-arimala/ashraf.jpg', crop: { x: 150, y: 100, w: 326, h: 408 } },
+      { name: 'Ismail', photo: '/images/team-nfc-arimala/ismail.jpg' }
+    ],
+    coach: [{ name: 'Fayaz', photo: '/images/team-nfc-arimala/fayaz.jpg' }],
+    mentor: [{ name: 'Althaf', photo: '/images/team-nfc-arimala/althaf.jpg' }],
+    wishes: [
+      { name: 'Bilal', photo: '/images/team-nfc-arimala/bilal.jpg' },
+      { name: 'Muneer', photo: '/images/team-nfc-arimala/muneer.jpg' },
+      { name: 'Nislim', photo: '/images/team-nfc-arimala/nislim.jpg' }
+    ]
+  }
+};
+
+function sourceRect(image, w, h, crop) {
+  let sx = crop ? crop.x : 0, sy = crop ? crop.y : 0;
+  let sw = crop ? crop.w : image.width, sh = crop ? crop.h : image.height;
+  const target = w / h;
+  if (sw / sh > target) {
+    const nw = sh * target;
+    sx += (sw - nw) / 2;
+    sw = nw;
+  } else {
+    const nh = sw / target;
+    sy += (sh - nh) * 0.15;
+    sh = nh;
+  }
+  return [sx, sy, sw, sh];
+}
+
+function personPhoto(ctx, image, name, x, y, w, h, { circle = false, radius = 28, crop = null, ring = '#ffd54a' } = {}) {
+  const shape = () => {
+    ctx.beginPath();
+    if (circle) ctx.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2);
+    else roundRect(ctx, x, y, w, h, radius);
+  };
+  ctx.save();
+  shape();
+  ctx.clip();
+  if (image) {
+    const [sx, sy, sw, sh] = sourceRect(image, w, h, crop);
+    ctx.drawImage(image, sx, sy, sw, sh, x, y, w, h);
+  } else {
+    const fill = ctx.createLinearGradient(x, y, x + w, y + h);
+    fill.addColorStop(0, '#7048bf');
+    fill.addColorStop(1, '#392158');
+    ctx.fillStyle = fill;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#eee0ff';
+    ctx.textAlign = 'center';
+    setFont(ctx, Math.round(w * 0.36), 850);
+    ctx.fillText(initials(name), x + w / 2, y + h / 2 + w * 0.13);
+  }
+  ctx.restore();
+  ctx.save();
+  shape();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = ring;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export async function teamAnnouncementPoster(state, team) {
+  const cfg = TEAM_ANNOUNCEMENTS[team.name];
+  if (!cfg) throw new Error('No announcement layout for this team');
+  const s = state.settings || {};
+  const H = 1600;
+  const captain = state.players.find(player => player.id === team.captain);
+  const staff = [
+    ...cfg.manager.map(person => ({ ...person, role: 'Manager' })),
+    ...cfg.coach.map(person => ({ ...person, role: 'Coach' })),
+    ...cfg.mentor.map(person => ({ ...person, role: 'Mentor' }))
+  ];
+  const [tournamentLogo, teamLogo, captainPhoto, staffImages, wishImages] = await Promise.all([
+    loadImage(s.logo),
+    loadImage(cfg.logo),
+    loadImage(captain?.photo),
+    Promise.all(staff.map(person => loadImage(person.photo))),
+    Promise.all(cfg.wishes.map(person => loadImage(person.photo)))
+  ]);
+
+  const canvas = newCanvas(H);
+  const ctx = canvas.getContext('2d');
+  const color = team.color || '#8b5cf6';
+  const CENTER = WIDTH / 2;
+  background(ctx, H, color);
+
+  // Header: tournament logo and name
+  if (tournamentLogo) drawContain(ctx, tournamentLogo, 60, 44, 120, 120);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffff';
+  const tournamentName = (s.name || 'Tournament').toUpperCase();
+  fit(ctx, tournamentName, WIDTH - 255 - 50, 42, 900, 22);
+  ctx.fillText(tournamentName, 205, 98);
+  ctx.fillStyle = '#ffd54a';
+  setFont(ctx, 24, 700);
+  spacing(ctx, '3px');
+  ctx.fillText('OFFICIAL TEAM ANNOUNCEMENT', 205, 138);
+  spacing(ctx, '0px');
+
+  // Hero: team logo and name ribbon
+  const glow = ctx.createRadialGradient(CENTER, 330, 20, CENTER, 330, 270);
+  glow.addColorStop(0, rgba(color, 0.55));
+  glow.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 170, WIDTH, 330);
+  if (teamLogo) drawContain(ctx, teamLogo, CENTER - 130, 200, 260, 260);
+  else teamMark(ctx, team, CENTER - 110, 220, 220);
+
+  const rw = 880, rx = CENTER - rw / 2, ry = 452, rh = 84;
+  const ribbon = ctx.createLinearGradient(rx, 0, rx + rw, 0);
+  ribbon.addColorStop(0, '#e10600');
+  ribbon.addColorStop(0.5, '#a80000');
+  ribbon.addColorStop(1, '#e10600');
+  roundRect(ctx, rx, ry, rw, rh, 42);
+  ctx.fillStyle = ribbon;
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  const teamUpper = team.name.toUpperCase();
+  fit(ctx, teamUpper, rw - 80, 60, 900, 28);
+  ctx.fillText(teamUpper, CENTER, ry + 60);
+
+  // Captain spotlight (largest block on the poster)
+  const cy0 = 580;
+  roundRect(ctx, 60, cy0, WIDTH - 120, 300, 36);
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,213,74,0.6)';
+  ctx.stroke();
+  const captainName = captain?.name || 'Captain';
+  personPhoto(ctx, captainPhoto, captainName, 96, cy0 + 26, 250, 290, { radius: 28, ring: '#ffd54a' });
+  roundRect(ctx, 116, cy0 + 268, 210, 52, 26);
+  ctx.fillStyle = '#ffd54a';
+  ctx.fill();
+  ctx.fillStyle = '#1a1200';
+  ctx.textAlign = 'center';
+  fit(ctx, 'CAPTAIN', 190, 30, 900, 18);
+  ctx.fillText('CAPTAIN', 221, cy0 + 304);
+
+  const tX = 390, tW = WIDTH - tX - 70;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffd54a';
+  setFont(ctx, 26, 800);
+  spacing(ctx, '3px');
+  ctx.fillText('TEAM CAPTAIN', tX, cy0 + 90);
+  spacing(ctx, '0px');
+  ctx.fillStyle = '#ffffff';
+  fit(ctx, captainName, tW, 84, 900, 34);
+  ctx.fillText(captainName, tX, cy0 + 185);
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  setFont(ctx, 28, 600);
+  ctx.fillText(`Leads ${team.name}`, tX, cy0 + 235);
+
+  // Team staff row
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  setFont(ctx, 36, 900);
+  spacing(ctx, '6px');
+  ctx.fillText('TEAM STAFF', CENTER, 942);
+  spacing(ctx, '0px');
+  staff.forEach((person, i) => {
+    const cx = (WIDTH / (staff.length + 1)) * (i + 1);
+    personPhoto(ctx, staffImages[i], person.name, cx - 92, 988, 184, 184, { circle: true, crop: person.crop, ring: color });
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd54a';
+    setFont(ctx, 24, 800);
+    spacing(ctx, '2px');
+    ctx.fillText(person.role.toUpperCase(), cx, 1212);
+    spacing(ctx, '0px');
+    ctx.fillStyle = '#ffffff';
+    fit(ctx, person.name, 200, 34, 800, 20);
+    ctx.fillText(person.name, cx, 1252);
+  });
+
+  // Best wishes
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd54a';
+  setFont(ctx, 30, 900);
+  spacing(ctx, '4px');
+  ctx.fillText('BEST WISHES', CENTER, 1326);
+  spacing(ctx, '0px');
+  cfg.wishes.forEach((person, i) => {
+    const cx = (WIDTH / (cfg.wishes.length + 1)) * (i + 1);
+    personPhoto(ctx, wishImages[i], person.name, cx - 62, 1358, 124, 124, { circle: true, ring: 'rgba(255,255,255,0.85)' });
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    fit(ctx, person.name, 220, 28, 800, 18);
+    ctx.fillText(person.name, cx, 1518);
+  });
+
+  footer(ctx, state, H);
+  return canvas;
+}
+
 export function canvasBlob(canvas) {
   return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 }

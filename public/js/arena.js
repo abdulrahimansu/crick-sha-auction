@@ -1,6 +1,6 @@
 import { openTournament } from '/js/tournament.js';
 import { generateFixtures } from '/js/fixtures.js';
-import { soldPoster, squadPoster, sponsorPoster, SPONSOR_THEMES, topBuyResult, canvasBlob, orderSquad } from '/js/poster.js';
+import { soldPoster, squadPoster, sponsorPoster, teamAnnouncementPoster, TEAM_ANNOUNCEMENTS, SPONSOR_THEMES, topBuyResult, canvasBlob, orderSquad } from '/js/poster.js';
 import { buildXlsx, buildPdf, buildListPdf, saveBlob } from '/js/export.js';
 import { readFileRows, squadsFromSheet, squadFromText, squadTemplate } from '/js/import.js';
 
@@ -673,7 +673,7 @@ function teams() {
         <div class="squad-head">${teamMark(team)}<div class="grow"><h2>${esc(team.name)}</h2><p class="muted small">${tour ? `${squad.length} players` : `${squad.length}/${s.rosterSize} players · ${squad.filter(p=>p.icon).length}/${s.iconLimit} icons`}</p></div>${tour ? '' : `<div class="squad-left"><strong>${money(s.budget-used)}</strong><small>left</small></div>`}</div>
         ${tour ? '' : `<div class="progress" role="progressbar" aria-label="Budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(used/s.budget*100)}"><span style="width:${Math.min(100,used/s.budget*100)}%"></span></div>`}
         <div class="squad">${squad.length ? squad.map(p=>`<div class="squad-row">${avatar(p)}<div class="grow"><strong>${esc(p.name)}${rolePill(p, team)}</strong><small>${esc(styles(p))}</small></div><span class="price">${p.assigned ? 'Icon' : p.soldFor > 0 || (p.status === 'Sold' && p.icon) ? money(p.soldFor) : ''}</span>${squadActions(p, team)}</div>`).join('') : empty('No players acquired yet.')}</div>
-        <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${host()?`${tour ? '' : btn('Set icon','setIcon','tiny primary',team.id,!canSetIcon(team))}${btn('Edit','editTeam','tiny',team.id)}${tour ? '' : btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!tour && !!squad.length)}`:''}</div></article>`;
+        <div class="actions close-actions">${btn('Squad poster','squadPoster','tiny primary',team.id,!squad.length)}${TEAM_ANNOUNCEMENTS[team.name] ? btn('Team announcement','teamPoster','tiny primary',team.id) : ''}${host()?`${tour ? '' : btn('Set icon','setIcon','tiny primary',team.id,!canSetIcon(team))}${btn('Edit','editTeam','tiny',team.id)}${tour ? '' : btn('Copy bidding link','copyTeam','tiny',team.id)}${btn('Remove','removeTeam','tiny',team.id,!tour && !!squad.length)}`:''}</div></article>`;
     }).join('') || empty('No teams registered.')}</div>`;
 }
 
@@ -1430,6 +1430,7 @@ const handlers = {
   resultPoster:target=>{ const row = state.results[Number(target)]; if (row) openSoldPoster(row); },
   topPoster:()=>{ const top = topBuyResult(state); if (top) openSoldPoster(top, 'HIGHEST BID'); else toast('No player has been sold yet.', true); },
   squadPoster:target=>{ const team = teamFor(target); if (team) openPoster(team.name + ' squad', () => squadPoster(state, team), `squad-${safeName(team.name)}.png`); },
+  teamPoster:target=>{ const team = teamFor(target); if (team) openPoster(team.name + ' team announcement', () => teamAnnouncementPoster(state, team), `team-announcement-${safeName(team.name)}.png`); },
   generateSponsorPoster:()=>{
     const sp = readSponsorForm();
     openPoster(`${sp.name} · ${sp.title}`, () => sponsorPoster(state, sp), `sponsor-${safeName(sp.name)}.png`);
