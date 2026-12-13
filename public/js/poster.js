@@ -817,6 +817,11 @@ export const TEAM_ANNOUNCEMENTS = {
     ],
     coach: [{ name: 'Fayaz', photo: '/images/team-nfc-arimala/fayaz.jpg' }],
     mentor: [{ name: 'Althaf', photo: '/images/team-nfc-arimala/althaf.jpg' }],
+    // Per-player framing (source pixels) so faces sit larger in the card. Only the crop changes.
+    focus: {
+      'Usman': { x: 65, y: 0, w: 170, h: 150 },
+      'Rayas': { x: 70, y: 70, w: 200, h: 177 }
+    },
     wishes: [
       { name: 'Bilal', photo: '/images/team-nfc-arimala/bilal.jpg' },
       { name: 'Muneer', photo: '/images/team-nfc-arimala/muneer.jpg' },
@@ -1071,7 +1076,7 @@ export async function teamAnnouncementPoster(state, team) {
       const globalIdx = r * cols + idx;
       const x = startX + idx * (cardW + gapX);
       const photoH = cardH - 44;
-      personPhoto(ctx, otherPhotos[globalIdx], p.name, x, y, cardW, photoH, { radius: 12, ring: '#ffffff' });
+      personPhoto(ctx, otherPhotos[globalIdx], p.name, x, y, cardW, photoH, { radius: 12, ring: '#ffffff', crop: cfg.focus?.[p.name] || null });
       // Name bar
       roundRect(ctx, x, y + photoH - 2, cardW, 46, 8);
       ctx.fillStyle = 'rgba(7, 14, 40, 0.92)';
