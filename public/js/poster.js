@@ -812,7 +812,7 @@ export const TEAM_ANNOUNCEMENTS = {
   'NFC Arimala': {
     logo: '/images/team-nfc-arimala/logo-nfc-arimala.png',
     manager: [
-      { name: 'Ashraf', photo: '/images/team-nfc-arimala/ashraf.jpg', crop: { x: 150, y: 100, w: 326, h: 408 } },
+      { name: 'Ashraf', photo: '/images/team-nfc-arimala/ashraf.jpg' },
       { name: 'Ismail', photo: '/images/team-nfc-arimala/ismail.jpg' }
     ],
     coach: [{ name: 'Fayaz', photo: '/images/team-nfc-arimala/fayaz.jpg' }],
@@ -877,133 +877,228 @@ export async function teamAnnouncementPoster(state, team) {
   const cfg = TEAM_ANNOUNCEMENTS[team.name];
   if (!cfg) throw new Error('No announcement layout for this team');
   const s = state.settings || {};
-  const H = 1600;
-  const captain = state.players.find(player => player.id === team.captain);
+  const W = 1200;
+  const squad = orderSquad(state.players.filter(p => p.soldTo === team.id), team);
+  const captain = squad.find(p => p.isCaptain || team.captain === p.id) || state.players.find(p => p.id === team.captain) || squad[0];
+  const others = squad.filter(p => p.id !== captain?.id);
   const staff = [
     ...cfg.manager.map(person => ({ ...person, role: 'Manager' })),
     ...cfg.coach.map(person => ({ ...person, role: 'Coach' })),
     ...cfg.mentor.map(person => ({ ...person, role: 'Mentor' }))
   ];
-  const [tournamentLogo, teamLogo, captainPhoto, staffImages, wishImages] = await Promise.all([
+
+  const cols = 5;
+  const playerRows = Math.max(1, Math.ceil(others.length / cols));
+  const cardW = 204, cardH = 228, gapX = 18, gapY = 18;
+  const gridTop = 626;
+  const gridH = playerRows * cardH + Math.max(0, playerRows - 1) * gapY;
+  const staffTop = gridTop + gridH + 54;
+  const wishesTop = staffTop + 266;
+  const H = wishesTop + 260;
+
+  const [stadium, tournamentLogo, teamLogo, captainPhoto, otherPhotos, staffImages, wishImages] = await Promise.all([
+    loadImage('/images/stadium.jpg'),
     loadImage(s.logo),
     loadImage(cfg.logo),
     loadImage(captain?.photo),
+    Promise.all(others.map(p => loadImage(p.photo))),
     Promise.all(staff.map(person => loadImage(person.photo))),
     Promise.all(cfg.wishes.map(person => loadImage(person.photo)))
   ]);
 
-  const canvas = newCanvas(H);
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext('2d');
-  const color = team.color || '#8b5cf6';
-  const CENTER = WIDTH / 2;
-  background(ctx, H, color);
+  const CENTER = W / 2;
 
-  // Header: tournament logo and name
-  if (tournamentLogo) drawContain(ctx, tournamentLogo, 60, 44, 120, 120);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffffff';
-  const tournamentName = (s.name || 'Tournament').toUpperCase();
-  fit(ctx, tournamentName, WIDTH - 255 - 50, 42, 900, 22);
-  ctx.fillText(tournamentName, 205, 98);
+  // 1. Electric stadium-night background (inspired by sample design)
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#071447');
+  bg.addColorStop(0.32, '#1a0b4a');
+  bg.addColorStop(0.68, '#07225c');
+  bg.addColorStop(1, '#072b1b');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  if (stadium) {
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    drawCover(ctx, stadium, 0, 0, W, H);
+    ctx.restore();
+  }
+
+  // Stadium floodlight bursts
+  for (const [fx, fy, c] of [[110, 90, 'rgba(0,180,255,0.42)'], [W - 110, 90, 'rgba(255,60,140,0.36)'], [CENTER, 300, 'rgba(255,213,74,0.22)']]) {
+    const g = ctx.createRadialGradient(fx, fy, 10, fx, fy, 420);
+    g.addColorStop(0, c);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Green turf glow along bottom
+  const turf = ctx.createLinearGradient(0, H - 180, 0, H);
+  turf.addColorStop(0, 'rgba(12, 90, 32, 0)');
+  turf.addColorStop(0.65, 'rgba(20, 120, 42, 0.55)');
+  turf.addColorStop(1, 'rgba(8, 60, 20, 0.92)');
+  ctx.fillStyle = turf;
+  ctx.fillRect(0, H - 180, W, 180);
+
+  // Top & bottom gold-red accent bars
+  const bar = ctx.createLinearGradient(0, 0, W, 0);
+  bar.addColorStop(0, '#00d95f');
+  bar.addColorStop(0.5, '#ffd54a');
+  bar.addColorStop(1, '#e10600');
+  ctx.fillStyle = bar;
+  ctx.fillRect(0, 0, W, 12);
+  ctx.fillRect(0, H - 12, W, 12);
+
+  // 2. Top Header: Tournament Logo (left) + Tournament Name (center) + NFC Arimala Shield Logo (right)
+  if (tournamentLogo) drawContain(ctx, tournamentLogo, 44, 34, 152, 152);
+  if (teamLogo) drawContain(ctx, teamLogo, W - 196, 34, 152, 152);
+
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd54a';
-  setFont(ctx, 24, 700);
-  spacing(ctx, '3px');
-  ctx.fillText('OFFICIAL TEAM ANNOUNCEMENT', 205, 138);
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 10;
+  const tourName = (s.name || 'Tournament').toUpperCase();
+  fit(ctx, tourName, W - 430, 44, 900, 22);
+  ctx.fillText(tourName, CENTER, 92);
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = '#ffffff';
+  setFont(ctx, 22, 800);
+  spacing(ctx, '4px');
+  ctx.fillText('OFFICIAL SQUAD ANNOUNCEMENT', CENTER, 130);
   spacing(ctx, '0px');
 
-  // Hero: team logo and name ribbon
-  const glow = ctx.createRadialGradient(CENTER, 330, 20, CENTER, 330, 270);
-  glow.addColorStop(0, rgba(color, 0.55));
-  glow.addColorStop(1, rgba(color, 0));
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 170, WIDTH, 330);
-  if (teamLogo) drawContain(ctx, teamLogo, CENTER - 130, 200, 260, 260);
-  else teamMark(ctx, team, CENTER - 110, 220, 220);
-
-  const rw = 880, rx = CENTER - rw / 2, ry = 452, rh = 84;
-  const ribbon = ctx.createLinearGradient(rx, 0, rx + rw, 0);
-  ribbon.addColorStop(0, '#e10600');
-  ribbon.addColorStop(0.5, '#a80000');
-  ribbon.addColorStop(1, '#e10600');
-  roundRect(ctx, rx, ry, rw, rh, 42);
-  ctx.fillStyle = ribbon;
+  // Bold Team Name Box (like sample "NM MANGALORE")
+  const bx = CENTER - 310, by = 154, bw = 620, bh = 74;
+  roundRect(ctx, bx, by, bw, bh, 14);
+  ctx.fillStyle = 'rgba(6, 14, 48, 0.92)';
   ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  const teamUpper = team.name.toUpperCase();
-  fit(ctx, teamUpper, rw - 80, 60, 900, 28);
-  ctx.fillText(teamUpper, CENTER, ry + 60);
-
-  // Captain spotlight (largest block on the poster)
-  const cy0 = 580;
-  roundRect(ctx, 60, cy0, WIDTH - 120, 300, 36);
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255,213,74,0.6)';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#ffd54a';
   ctx.stroke();
-  const captainName = captain?.name || 'Captain';
-  personPhoto(ctx, captainPhoto, captainName, 96, cy0 + 26, 250, 290, { radius: 28, ring: '#ffd54a' });
-  roundRect(ctx, 116, cy0 + 268, 210, 52, 26);
+  ctx.fillStyle = '#ffe659';
+  fit(ctx, team.name.toUpperCase(), bw - 48, 48, 900, 24);
+  ctx.fillText(team.name.toUpperCase(), CENTER, by + 53);
+
+  // 3. Captain Spotlight (centered, bigger than squad cards)
+  const capW = 280, capH = 316, capX = CENTER - capW / 2, capY = 260;
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 213, 74, 0.55)';
+  ctx.shadowBlur = 32;
+  roundRect(ctx, capX, capY, capW, capH, 20);
+  ctx.fillStyle = '#12183a';
+  ctx.fill();
+  ctx.restore();
+
+  personPhoto(ctx, captainPhoto, captain?.name || 'Captain', capX, capY, capW, capH - 58, { radius: 18, ring: '#ffd54a' });
+
+  // Captain gold badge pill
+  roundRect(ctx, CENTER - 96, capY + capH - 80, 192, 36, 18);
   ctx.fillStyle = '#ffd54a';
   ctx.fill();
-  ctx.fillStyle = '#1a1200';
+  ctx.fillStyle = '#1a1000';
   ctx.textAlign = 'center';
-  fit(ctx, 'CAPTAIN', 190, 30, 900, 18);
-  ctx.fillText('CAPTAIN', 221, cy0 + 304);
+  setFont(ctx, 21, 900);
+  spacing(ctx, '2px');
+  ctx.fillText('★ CAPTAIN ★', CENTER, capY + capH - 55);
+  spacing(ctx, '0px');
 
-  const tX = 390, tW = WIDTH - tX - 70;
-  ctx.textAlign = 'left';
+  // Captain name plate
+  roundRect(ctx, capX, capY + capH - 42, capW, 46, 12);
+  ctx.fillStyle = 'rgba(7, 15, 42, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#ffd54a';
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  fit(ctx, (captain?.name || 'Captain').toUpperCase(), capW - 20, 25, 900, 14);
+  ctx.fillText((captain?.name || 'Captain').toUpperCase(), CENTER, capY + capH - 11);
+
+  // 4. Remaining Squad Players Grid (5 columns, clean white-bordered cards like sample)
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  setFont(ctx, 22, 800);
+  spacing(ctx, '4px');
+  ctx.fillText('TEAM SQUAD', CENTER, gridTop - 16);
+  spacing(ctx, '0px');
+
+  for (let r = 0; r < playerRows; r++) {
+    const rowItems = others.slice(r * cols, (r + 1) * cols);
+    const rowW = rowItems.length * cardW + (rowItems.length - 1) * gapX;
+    const startX = (W - rowW) / 2;
+    const y = gridTop + r * (cardH + gapY);
+    rowItems.forEach((p, idx) => {
+      const globalIdx = r * cols + idx;
+      const x = startX + idx * (cardW + gapX);
+      const photoH = cardH - 44;
+      personPhoto(ctx, otherPhotos[globalIdx], p.name, x, y, cardW, photoH, { radius: 12, ring: '#ffffff' });
+      // Name bar
+      roundRect(ctx, x, y + photoH - 2, cardW, 46, 8);
+      ctx.fillStyle = 'rgba(7, 14, 40, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      const label = fitTruncate(ctx, p.name.toUpperCase(), cardW - 14, 17, 800, 12);
+      ctx.fillText(label, x + cardW / 2, y + photoH + 27);
+    });
+  }
+
+  // 5. Team Management & Staff (Manager: Ashraf & Ismail, Coach: Fayaz, Mentor: Althaf)
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd54a';
-  setFont(ctx, 26, 800);
-  spacing(ctx, '3px');
-  ctx.fillText('TEAM CAPTAIN', tX, cy0 + 90);
+  setFont(ctx, 26, 900);
+  spacing(ctx, '5px');
+  ctx.fillText('TEAM MANAGEMENT', CENTER, staffTop);
   spacing(ctx, '0px');
-  ctx.fillStyle = '#ffffff';
-  fit(ctx, captainName, tW, 84, 900, 34);
-  ctx.fillText(captainName, tX, cy0 + 185);
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  setFont(ctx, 28, 600);
-  ctx.fillText(`Leads ${team.name}`, tX, cy0 + 235);
 
-  // Team staff row
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffffff';
-  setFont(ctx, 36, 900);
-  spacing(ctx, '6px');
-  ctx.fillText('TEAM STAFF', CENTER, 942);
-  spacing(ctx, '0px');
+  const staffGap = 250;
+  const staffStartX = CENTER - ((staff.length - 1) * staffGap) / 2;
   staff.forEach((person, i) => {
-    const cx = (WIDTH / (staff.length + 1)) * (i + 1);
-    personPhoto(ctx, staffImages[i], person.name, cx - 92, 988, 184, 184, { circle: true, crop: person.crop, ring: color });
+    const cx = staffStartX + i * staffGap;
+    personPhoto(ctx, staffImages[i], person.name, cx - 74, staffTop + 22, 148, 148, { circle: true, ring: '#ffd54a' });
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffd54a';
-    setFont(ctx, 24, 800);
+    setFont(ctx, 18, 800);
     spacing(ctx, '2px');
-    ctx.fillText(person.role.toUpperCase(), cx, 1212);
+    ctx.fillText(person.role.toUpperCase(), cx, staffTop + 196);
     spacing(ctx, '0px');
     ctx.fillStyle = '#ffffff';
-    fit(ctx, person.name, 200, 34, 800, 20);
-    ctx.fillText(person.name, cx, 1252);
+    fit(ctx, person.name.toUpperCase(), 220, 26, 900, 16);
+    ctx.fillText(person.name.toUpperCase(), cx, staffTop + 228);
   });
 
-  // Best wishes
+  // 6. Best Wishes (Bilal, Muneer, Nislim)
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffd54a';
-  setFont(ctx, 30, 900);
-  spacing(ctx, '4px');
-  ctx.fillText('BEST WISHES', CENTER, 1326);
+  ctx.fillStyle = '#7dffb3';
+  setFont(ctx, 24, 900);
+  spacing(ctx, '5px');
+  ctx.fillText('BEST WISHES', CENTER, wishesTop);
   spacing(ctx, '0px');
+
+  const wishGap = 260;
+  const wishStartX = CENTER - ((cfg.wishes.length - 1) * wishGap) / 2;
   cfg.wishes.forEach((person, i) => {
-    const cx = (WIDTH / (cfg.wishes.length + 1)) * (i + 1);
-    personPhoto(ctx, wishImages[i], person.name, cx - 62, 1358, 124, 124, { circle: true, ring: 'rgba(255,255,255,0.85)' });
+    const cx = wishStartX + i * wishGap;
+    personPhoto(ctx, wishImages[i], person.name, cx - 60, wishesTop + 20, 120, 120, { circle: true, ring: '#7dffb3' });
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
-    fit(ctx, person.name, 220, 28, 800, 18);
-    ctx.fillText(person.name, cx, 1518);
+    fit(ctx, person.name.toUpperCase(), 220, 24, 800, 16);
+    ctx.fillText(person.name.toUpperCase(), cx, wishesTop + 170);
   });
 
-  footer(ctx, state, H);
+  // Footer
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  setFont(ctx, 20, 600);
+  ctx.fillText(`${s.name || 'Muscat Premier League MPL 2026'}  ·  ${team.name}`, CENTER, H - 30);
+
   return canvas;
 }
 
