@@ -156,7 +156,6 @@
       from { opacity: .38; transform: translateY(6px) scale(.98); }
       to { opacity: 1; transform: none; }
     }
-    #next-reason { color: #3d1639; background: linear-gradient(125deg, #ffe9bc, #ffaed2); }
     @media (prefers-reduced-motion: reduce) { .reason-card.turn { animation: none; } }
     #reasons-title { scroll-margin-top: 86px; }
     .reason-card {
@@ -210,10 +209,34 @@
       .reason-card.turn, .reason-card.turn .reason-motif { animation: none; }
     }
     .gift-date { color: #ffd7b0; margin-bottom: 8px; }
-    .gift-tag {
-      width: fit-content; padding: 5px 12px; border: 1px solid #ffd7b07a;
-      border-radius: 6px; color: #ffe3c9; font-size: .83rem;
+    .reason-card { min-height: 295px; touch-action: pan-y pinch-zoom; }
+    .reason-card .count { font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .reason-card .reason-motif { font-size: clamp(36px, 11vw, 84px); }
+    .reason-card[data-scene="orbit"] { border-radius: 100px 100px 22px 22px; }
+    .reason-card[data-scene="ribbon"] {
+      text-align: left; justify-items: start; border-radius: 6px;
+      border-inline-start: 8px solid hsl(var(--hue) 78% 75%); padding-inline: clamp(15px, 5vw, 38px);
     }
+    .reason-card[data-scene="ribbon"] p, .reason-card[data-scene="petals"] p { margin-inline: 0; }
+    .reason-card[data-scene="stars"] {
+      border-radius: 5px; border-style: dashed;
+      background: radial-gradient(ellipse at center, hsl(var(--hue) 52% 29%), #180e28 80%);
+    }
+    .reason-card[data-scene="petals"] {
+      text-align: right; justify-items: end; border-radius: 36px 4px 36px 4px;
+      background: linear-gradient(117deg, #fff2dc, #ffebf1); color: #461e43;
+    }
+    .reason-card[data-scene="petals"] :is(h4, .count, .reason-motif) { color: #58284e; text-shadow: none; }
+    .reason-card.final-note {
+      border-radius: 6px; border: 5px double #a86f4c;
+      background: linear-gradient(140deg, #ffe7be, #fff8e7); color: #512841;
+    }
+    .reason-card.final-note :is(h4, .count, .reason-motif) { color: #6e3756; text-shadow: none; }
+    .gift-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .gift-controls button { color: #fff1e9; background: #301840; border-color: #ffbedd65; padding: 10px 15px; }
+    .gift-controls button:disabled { cursor: default; opacity: .45; }
+    #gift-play { background: #ffdaed; color: #481d45; }
+    .gift-help { color: #ffe0ee; font-size: .86rem; margin: 14px auto 0; max-width: 42ch; }
   </style>
 </head>
 <body>
@@ -255,14 +278,18 @@
           <p class="eyebrow gift-date"><time datetime="2027-01-18">January 18</time></p>
           <h3 id="reasons-title" tabindex="-1">20 Gifts for 20 Years</h3>
           <div class="stars" id="reason-stars" aria-hidden="true"></div>
-          <div class="reason-card" id="reason-card" role="status" aria-live="polite" aria-atomic="true">
+          <div class="reason-card" id="reason-card" tabindex="0" role="group" aria-label="Gift story" aria-describedby="gift-help" aria-live="polite" aria-atomic="true">
             <span class="reason-motif" id="reason-motif" aria-hidden="true">✦</span>
-            <p class="count" id="reason-count">0 of 20</p>
+            <p class="count" id="reason-count">Gift 1 of 20</p>
             <h4 id="reason-title">For Shaiba, from Shakir</h4>
             <p id="reason-text">Open the note first, then find the wrapped gift with the same number.</p>
-            <p class="gift-tag" id="gift-tag" hidden></p>
           </div>
-          <button type="button" id="next-reason">Reveal gift 1</button>
+          <div class="gift-controls" aria-label="Gift story controls">
+            <button type="button" id="gift-previous" disabled>Previous</button>
+            <button type="button" id="gift-play" aria-pressed="false">Play story</button>
+            <button type="button" id="gift-next">Next</button>
+          </div>
+          <p class="gift-help" id="gift-help">Swipe to turn the page, or play the story hands-free. Match each number to its wrapped gift.</p>
         </section>
         <div class="birthday-photos">
           <img src="/api/admin/surprise/cake" alt="A celebration cake" loading="lazy" width="900" height="662">
@@ -477,39 +504,40 @@
       celebrate();
     });
 
-    // Replace these sample gifts and their notes together, keeping the order on the gift tags.
+    // Keep these messages in the same order as the numbered gifts.
     const reasons = [
-      ['Photo frame', 'Your smile', 'A frame for one of my favorite smiles. I still catch myself smiling whenever I see yours.'],
-      ['Box of chocolates', 'Your laugh', 'Something sweet for the person who laughs at my jokes even when the punchline needs explaining.'],
-      ['Bouquet', 'Your kindness', 'You notice when someone needs a little kindness. Today, these flowers are for you.'],
-      ['Cozy socks', 'The way you care', 'You’re always checking if I’m comfortable. This time, let me make sure your feet are warm.'],
-      ['Bracelet', 'Your courage', 'Wear this on days you need a little reminder of how proud I am of you.'],
-      ['Scented candle', 'Your patience', 'You give everyone so much of your time. Light this on an evening you want to keep for yourself.'],
-      ['Pocket mirror', 'Your honesty', 'A mirror for the woman who gives me the honest answer, even when all I asked was how my hair looks.'],
-      ['Card game', 'Your playful side', 'For the nights when we say “one more round” and both know we mean at least three.'],
-      ['Hair clip', 'Your little habits', 'For the way you put your hair up when you’re getting ready to tell me a long story.'],
-      ['Journal', 'Your dreams', 'Somewhere to write down all the things you want to do. I hope I get to cheer for every single one.'],
-      ['Bookmark', 'Our first conversation', 'A little marker for all the stories ahead. If I could mark the first page of ours, I’d keep going back to it.'],
-      ['Funny keyring', 'Our inside jokes', 'Keep this on your keys for a little laugh that only the two of us will understand.'],
-      ['Wedding print', 'Our wedding day', 'When I look at this photo, I remember how often I looked across the room just to find you.'],
-      ['Mini album', 'Our first year', 'A few of the moments that already make us say “Do you remember?” There’s room for more.'],
-      ['Mug', 'Our ordinary days', 'For one of those slow mornings when we can stay at the table long after we’ve finished our tea.'],
-      ['Recipe notebook', 'What you’ve taught me', 'Let’s write down the things we learn to make together, including the ones we never try twice.'],
-      ['Photo keepsake box', 'The moments I keep', 'Some moments live in photos, some in ticket stubs, and some just in our heads. This is for the bits we can keep.'],
-      ['Perfume', 'What I admire', 'I hope you wear this on a day you feel proud of yourself. I have plenty of days like that when I think of you.'],
-      ['Birthday cake', 'My wish for you', 'Make a wish before you blow out the candles. I hope twenty gives you more of the things that make you laugh like that.'],
-      ['Handwritten letter', 'A letter from Shakir', 'Happy 20th birthday, Shaiba. Of all the things I wrapped for you, this one took me the longest to get right. Open it slowly. I love you. — Shakir']
+      ['Your smile', 'I still catch myself smiling whenever I see yours.'],
+      ['Your laugh', 'My favorite part of telling a bad joke is hearing you laugh anyway.'],
+      ['Your kindness', 'I notice the small things you do when nobody asks.'],
+      ['The way you care', 'You make me feel looked after in ways I don’t always remember to thank you for.'],
+      ['Your courage', 'I’m proud of what you’ve done even on the days when you were nervous.'],
+      ['Your patience', 'Thank you for listening when I take the long way to the point.'],
+      ['Your honesty', 'I love that I always get the real answer from you.'],
+      ['Your playful side', 'Some of my favorite conversations with you would make absolutely no sense to anyone else.'],
+      ['Your little habits', 'There are things you do without thinking that I’d recognize anywhere.'],
+      ['Your dreams', 'I want to be there when the things you’re working toward finally happen.'],
+      ['Our first conversation', 'I wish I could tell myself how much that one conversation would end up meaning to me.'],
+      ['Our inside jokes', 'I love when we look at each other and already know why we’re both about to laugh.'],
+      ['Our wedding day', 'There were so many people around us, and yours was the face I kept looking for.'],
+      ['Our first year', 'We already have so many stories that start with “Do you remember?”'],
+      ['Our ordinary days', 'Even an evening with nothing planned feels like time well spent with you.'],
+      ['What you’ve taught me', 'You’ve taught me to notice the little chances we have to make each other’s day better.'],
+      ['The moments I keep', 'Some of the moments I remember best are the quiet ones we never thought to take a photo of.'],
+      ['What I admire', 'I hope you give yourself as much credit as I give you. I’m proud of you, Shaiba.'],
+      ['My wish for you', 'I hope twenty brings you more of the things that make you laugh until you can’t finish the sentence.'],
+      ['Always, Shakir', 'Happy 20th birthday, Shaiba. I’m so glad I get to celebrate this birthday and our first anniversary with you. I love you.']
     ];
     const reasonCard = document.getElementById('reason-card');
-    const reasonButton = document.getElementById('next-reason');
+    const previousGift = document.getElementById('gift-previous');
+    const nextGift = document.getElementById('gift-next');
+    const playGifts = document.getElementById('gift-play');
     const reasonCount = document.getElementById('reason-count');
     const reasonTitle = document.getElementById('reason-title');
     const reasonText = document.getElementById('reason-text');
-    const giftTag = document.getElementById('gift-tag');
     const reasonMotif = document.getElementById('reason-motif');
     const motifs = [
       '☀', '❋', '♥', '☾', '⚡', '❧', '◇', '♪', '✿', '✧',
-      '❝', '♫', '∞', '♧', '☕', '✺', '◈', '♕', '✷', '✉'
+      '❝', '♫', '∞', '♧', '✹', '✺', '◈', '♕', '✷', '♥'
     ];
     const scenes = ['rays', 'orbit', 'ribbon', 'stars', 'petals'];
     const reveals = ['note-glow', 'note-fold', 'note-slide', 'reason-turn'];
@@ -521,37 +549,85 @@
       starRow.append(star);
       return star;
     });
-    let opened = 0;
+    const lastGift = reasons.length - 1;
+    let currentGift = 0;
+    let playback;
+    let swipeStart;
 
-    reasonButton.addEventListener('click', () => {
-      if (opened === reasons.length) {
-        opened = 0;
-        reasonTitle.textContent = 'For Shaiba, from Shakir';
-        reasonText.textContent = 'Open the note first, then find the wrapped gift with the same number.';
-        giftTag.hidden = true;
-        giftTag.textContent = '';
-      } else {
-        const [gift, title, message] = reasons[opened];
-        opened += 1;
-        reasonTitle.textContent = title;
-        reasonText.textContent = message;
-        giftTag.textContent = `Gift ${opened} · ${gift}`;
-        giftTag.hidden = false;
-      }
-      const index = opened - 1;
-      reasonMotif.textContent = motifs[index] ?? '✦';
-      reasonCard.dataset.scene = scenes[Math.max(index, 0) % scenes.length];
-      reasonCard.style.setProperty('--hue', opened ? (index * 137 + 29) % 360 : 308);
-      reasonCard.style.setProperty('--reveal', reveals[Math.max(index, 0) % reveals.length]);
-      reasonCount.textContent = `${opened} of ${reasons.length}`;
-      stars.forEach((star, index) => star.classList.toggle('lit', index < opened));
-      const finished = opened === reasons.length;
-      reasonButton.textContent = finished ? 'Start again' : `Reveal gift ${opened + 1}`;
-      reasonCard.classList.toggle('final-note', finished);
+    function pauseGifts() {
+      clearInterval(playback);
+      playback = undefined;
+      playGifts.textContent = currentGift === lastGift ? 'Replay story' : 'Play story';
+      playGifts.setAttribute('aria-pressed', 'false');
+      reasonCard.setAttribute('aria-live', 'polite');
+    }
+
+    function showGift(index) {
+      currentGift = Math.max(0, Math.min(index, lastGift));
+      const [title, message] = reasons[currentGift];
+      const number = currentGift + 1;
+      reasonCount.textContent = `Gift ${number} of ${reasons.length}`;
+      reasonTitle.textContent = title;
+      reasonText.textContent = message;
+      reasonMotif.textContent = motifs[currentGift];
+      reasonCard.dataset.scene = scenes[currentGift % scenes.length];
+      reasonCard.style.setProperty('--hue', (currentGift * 137 + 29) % 360);
+      reasonCard.style.setProperty('--reveal', reveals[currentGift % reveals.length]);
+      stars.forEach((star, position) => star.classList.toggle('lit', position <= currentGift));
+      reasonCard.classList.toggle('final-note', currentGift === lastGift);
       reasonCard.classList.remove('turn');
       void reasonCard.offsetWidth;
       reasonCard.classList.add('turn');
+      previousGift.disabled = currentGift === 0;
+      nextGift.disabled = currentGift === lastGift;
+      if (!playback || currentGift === lastGift) pauseGifts();
+    }
+
+    function stepGift(direction) {
+      pauseGifts();
+      const target = currentGift + direction;
+      if (target >= 0 && target <= lastGift) showGift(target);
+    }
+
+    previousGift.addEventListener('click', () => stepGift(-1));
+    nextGift.addEventListener('click', () => stepGift(1));
+    playGifts.addEventListener('click', () => {
+      if (playback) {
+        pauseGifts();
+        return;
+      }
+      if (currentGift === lastGift) showGift(0);
+      playGifts.textContent = 'Pause story';
+      playGifts.setAttribute('aria-pressed', 'true');
+      reasonCard.setAttribute('aria-live', 'off');
+      playback = setInterval(() => showGift(currentGift + 1), 14000);
     });
+
+    reasonCard.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      stepGift(event.key === 'ArrowLeft' ? -1 : 1);
+    });
+    reasonCard.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && event.isPrimary) {
+        swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      }
+    });
+    reasonCard.addEventListener('pointercancel', () => { swipeStart = undefined; });
+    reasonCard.addEventListener('pointerup', event => {
+      if (swipeStart?.id !== event.pointerId) return;
+      const dx = event.clientX - swipeStart.x;
+      const dy = event.clientY - swipeStart.y;
+      swipeStart = undefined;
+      if (Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.5) stepGift(dx < 0 ? 1 : -1);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseGifts();
+    });
+    new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) pauseGifts();
+    }).observe(reasonCard);
+    showGift(0);
   </script>
 </body>
 </html>
