@@ -20,13 +20,49 @@
     h2 { font-size: clamp(49px, 8vw, 100px); letter-spacing: -.065em; }
     h3 { font-size: clamp(26px, 4vw, 42px); letter-spacing: -.035em; }
     .owner { display: flex; justify-content: space-between; gap: 16px; padding: 9px max(18px, 4vw); background: #2e1420; color: #fbe8dc; font-size: 13px; }
-    .intro { position: relative; isolation: isolate; overflow: hidden; min-height: min(740px, calc(100svh - 39px)); display: grid; place-items: center; padding: 64px 22px; text-align: center; color: #fff0df; background: radial-gradient(ellipse at 50% 80%, #873450, #451b40 55%, #26163c); }
-    .intro-copy { position: relative; z-index: 1; max-width: 780px; }
-    .intro h1 em { color: #ffc6c3; font-weight: 400; }
-    .intro p { margin: 21px auto 28px; max-width: 25ch; color: #f5d8d1; }
+    .intro {
+      position: relative; isolation: isolate; overflow: hidden; min-height: calc(100svh - 39px);
+      display: grid; place-items: center; padding: 68px 20px; text-align: center; color: #fff4e8;
+      background: radial-gradient(ellipse at 14% 26%, #542386 0%, transparent 43%),
+                  radial-gradient(ellipse at 84% 71%, #8a225b 0%, transparent 43%), #110b25;
+    }
+    .intro::before {
+      content: ''; position: absolute; inset: -30%; z-index: -1; pointer-events: none;
+      opacity: .6; filter: blur(25px);
+      background: conic-gradient(from 30deg, transparent 13%, #dc65a76b 22%, transparent 34%, #776cff82 58%, transparent 67%, #ff955856 85%, transparent 94%);
+      animation: orbit 24s linear infinite;
+    }
+    .intro::after {
+      content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+      background: radial-gradient(circle, #ffe9d7 0 1px, transparent 1.8px) 17px 18px / 89px 93px,
+                  radial-gradient(circle, #f9a5ef 0 1px, transparent 1.6px) 41px 4px / 131px 117px;
+      opacity: .47; mask-image: radial-gradient(ellipse, transparent 16%, #000 80%);
+    }
+    @keyframes orbit { to { transform: rotate(1turn); } }
+    .orbit-frame {
+      position: absolute; top: 50%; left: 50%; z-index: -1; width: min(83vw, 700px);
+      aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+      border: 1px solid #ffc9e952; box-shadow: 0 0 80px #ad5ff63d, inset 0 0 65px #ed55952a;
+    }
+    .orbit-frame::before, .orbit-frame::after { content: ''; position: absolute; inset: 12px; border: 1px solid #ffe5bc38; border-radius: 50%; }
+    .orbit-frame::after { inset: -13px; border-style: dashed; animation: orbit 36s linear infinite; }
+    .intro-copy { position: relative; z-index: 3; max-width: 850px; width: 100%; }
+    .intro-copy > * { margin-inline: auto; }
+    .intro h1 { font-size: clamp(52px, 9.5vw, 130px); text-wrap: balance; text-shadow: 0 0 55px #ed6da57d; }
+    .intro h1 em { display: block; color: #ffc6d8; font-weight: 400; }
+    .intro p { margin: 21px auto 30px; max-width: 34ch; color: #ffe6ee; }
     button { cursor: pointer; font: 650 15px system-ui, sans-serif; border-radius: 999px; border: 1px solid transparent; padding: 13px 23px; }
     button:disabled { cursor: wait; }
-    #start { background: #fce4cd; color: #502136; }
+    #start, #continue { background: linear-gradient(125deg, #ffe9bc, #ffaed2); color: #3d1639; padding: 15px 26px; box-shadow: 0 5px 35px #ff80bc5e; }
+    #skip { position: absolute; bottom: 13px; right: 13px; z-index: 4; color: #fff4ef; background: #201135; border-color: #ffd1ea5c; }
+    #countdown { font: italic clamp(110px, 22vw, 235px)/.95 Georgia, serif; color: #ffe3bc; text-shadow: 0 0 58px #ff6bc8; }
+    #countdown.beat { animation: beat .72s ease-out both; }
+    @keyframes beat { from { opacity: 0; transform: scale(.66); } 26% { opacity: 1; transform: scale(1.06); } to { opacity: .85; transform: scale(1); } }
+    .name-reveal { animation: name-in .95s cubic-bezier(.17,.66,.32,1) both; }
+    @keyframes name-in { from { opacity: 0; transform: translateY(24px) scale(.82); filter: blur(14px); } to { opacity: 1; transform: none; filter: none; } }
+    .name-reveal h2 { font-style: italic; font-size: clamp(95px, 20vw, 260px); line-height: .84; color: #ffd8d1; letter-spacing: -.085em; text-shadow: 0 0 90px #ff53b36b; }
+    .name-reveal p { margin: 25px auto 23px; }
+    .star-mark { display: block; color: #ffdfae; font-size: 27px; margin-bottom: 20px; }
     .balloon { position: absolute; width: clamp(65px, 12vw, 155px); aspect-ratio: .82; border-radius: 53% 47% 52% 48% / 44% 44% 56% 56%; background: radial-gradient(circle at 30% 24%, #ffffff7d, transparent 30%), var(--balloon); box-shadow: inset -10px -16px 24px #42152660; transform: rotate(var(--tilt)); }
     .balloon::after { content: ''; position: absolute; top: 99%; left: 49%; width: 10px; height: 58px; border-left: 1px solid #ffeece75; border-radius: 50%; }
     .balloon:nth-child(1) { --balloon: #f871b5; --tilt: -20deg; left: 5%; top: 19%; }
@@ -69,12 +105,25 @@
     footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px max(18px, 4vw); background: #2e1420; color: #fbe8dc; }
     #replay { background: transparent; color: inherit; border-color: #d4aeb7; }
     @media (max-width: 600px) {
-      .intro { min-height: 82svh; }
+      .intro { min-height: calc(100svh - 39px); }
       .balloon:nth-child(2) { left: 6%; }
       .balloon:nth-child(4) { right: 6%; }
       .birthday-photos { gap: 7px; }
       .anniversary, .memory-grid { grid-template-columns: 1fr; }
       .journey li { grid-template-columns: 1fr; gap: 7px; }
+    }
+    .birthday-photos { align-items: center; }
+    .birthday-photos img { border: 5px solid #fffaf5; box-shadow: 0 12px 30px #52213b23; }
+    .birthday-photos img:nth-child(1) { rotate: -2deg; }
+    .birthday-photos img:nth-child(2) { rotate: 3deg; }
+    .birthday-photos img:nth-child(3) { rotate: -1deg; }
+    .quote { margin-top: 34px; background: linear-gradient(135deg, #3c1742, #77324f); color: #fff1e4; }
+    .quote .eyebrow { color: #ffbed3; }
+    .anniversary-band { background: radial-gradient(ellipse at top right, #693456, transparent 60%), #301a38; }
+    .anniversary figure { gap: 15px; }
+    .anniversary img { border: 5px solid #f9dfcf; box-shadow: 0 20px 30px #190c24a6; }
+    @media (prefers-reduced-motion: reduce) {
+      .intro::before, .orbit-frame::after, .name-reveal { animation: none; }
     }
   </style>
 </head>
@@ -86,11 +135,23 @@
         <span class="balloon"></span><span class="balloon"></span><span class="balloon"></span><span class="balloon"></span><span class="balloon"></span>
       </div>
       <canvas id="celebration" aria-hidden="true"></canvas>
+      <div class="orbit-frame" aria-hidden="true"></div>
       <div class="intro-copy">
-        <h1 id="intro-title">Today is <em>yours, Shaiba.</em></h1>
-        <p>For your birthday, our first anniversary, and all the little moments in between.</p>
-        <button type="button" id="start">Start the celebration</button>
+        <div id="invitation">
+          <span class="star-mark" aria-hidden="true">✦</span>
+          <h1 id="intro-title">A night to <em>celebrate you.</em></h1>
+          <p>A birthday, a first anniversary, and a little surprise from me to you.</p>
+          <button type="button" id="start">Open your surprise <span aria-hidden="true">✦</span></button>
+        </div>
+        <div id="countdown" aria-hidden="true" hidden></div>
+        <div class="name-reveal" id="name-reveal" hidden>
+          <span class="star-mark" aria-hidden="true">✦</span>
+          <h2 tabindex="-1" id="shaiba-name">Shaiba</h2>
+          <p>Happy birthday, my love.</p>
+          <button type="button" id="continue">See your wishes <span aria-hidden="true">↓</span></button>
+        </div>
       </div>
+      <button type="button" id="skip" hidden>Skip animation</button>
     </section>
     <div id="story" hidden>
       <nav class="menu" aria-label="Celebration sections">
@@ -150,25 +211,52 @@
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const colors = ['#ff73bb', '#64f1e0', '#ffe170', '#bb9eff', '#ff956e', '#82c8ff'];
 
+    const invitation = document.getElementById('invitation');
+    const countdown = document.getElementById('countdown');
+    const nameReveal = document.getElementById('name-reveal');
+    const wishes = document.getElementById('continue');
+    const skip = document.getElementById('skip');
+    let frameId;
+
+    function showName() {
+      countdown.hidden = true;
+      nameReveal.hidden = false;
+      document.getElementById('shaiba-name').focus({ preventScroll: true });
+    }
+
+    function finish() {
+      cancelAnimationFrame(frameId);
+      intro.classList.remove('celebrating');
+      skip.hidden = true;
+      countdown.hidden = true;
+      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+      balloons.forEach(balloon => balloon.classList.remove('popped'));
+    }
+
     function reveal() {
+      finish();
       story.hidden = false;
-      start.disabled = false;
-      start.textContent = 'Celebrate again';
       document.getElementById('birthday-title').focus({ preventScroll: true });
       story.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth' });
     }
 
     function celebrate() {
+      finish();
+      invitation.hidden = true;
+      nameReveal.hidden = true;
       if (reducedMotion.matches) {
-        reveal();
+        showName();
         return;
       }
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        reveal();
+        showName();
         return;
       }
-      start.disabled = true;
+      countdown.hidden = false;
+      skip.hidden = false;
+      skip.focus({ preventScroll: true });
+      let currentBeat;
       const introRect = intro.getBoundingClientRect();
       const ratio = Math.min(devicePixelRatio, 2);
       const width = introRect.width;
@@ -179,18 +267,24 @@
       balloons.forEach(balloon => balloon.classList.remove('popped'));
       const bursts = balloons.map((balloon, index) => {
         const box = balloon.getBoundingClientRect();
-        return { balloon, time: 420 + index * 235, x: box.left - introRect.left + box.width / 2, y: box.top - introRect.top + box.height / 2 - 20 };
+        return { balloon, time: 2150 + index * 215, x: box.left - introRect.left + box.width / 2, y: box.top - introRect.top + box.height / 2 - 20 };
       });
       intro.classList.add('celebrating');
       const particles = [];
       const waves = [
-        { time: 1600, draw: () => {
+        { time: 3000, draw: () => {
           spray(width * .07, height * .9, 75, 'ribbon', -.86);
           spray(width * .93, height * .9, 75, 'ribbon', -2.28);
         } },
-        { time: 2450, draw: () => {
+        { time: 3750, draw: () => {
           for (const part of [.22, .5, .78]) {
             spray(width * part, height * (part === .5 ? .26 : .39), 54, 'spark');
+          }
+        } },
+        { time: 4700, draw: () => {
+          for (const part of [.16, .34, .66, .84]) {
+            spray(width * part, height * (.24 + Math.random() * .34), 62, 'spark');
+            spray(width * part, height * .65, 25, 'ribbon');
           }
         } }
       ];
@@ -215,6 +309,15 @@
         const dt = Math.min((now - last) / 1000, .04);
         last = now;
         ctx.clearRect(0, 0, width, height);
+        const beat = 3 - Math.floor(elapsed / 700);
+        if (beat > 0 && beat !== currentBeat) {
+          currentBeat = beat;
+          countdown.textContent = beat;
+          countdown.classList.remove('beat');
+          void countdown.offsetWidth;
+          countdown.classList.add('beat');
+        }
+        if (beat <= 0 && nameReveal.hidden) showName();
         while (bursts.length && elapsed >= bursts[0].time) {
           const burst = bursts.shift();
           burst.balloon.classList.add('popped');
@@ -224,7 +327,7 @@
         while (waves.length && elapsed >= waves[0].time) {
           waves.shift().draw();
         }
-        if (elapsed > 1750 && elapsed < 2950) {
+        if (elapsed > 3150 && elapsed < 4950) {
           spray(Math.random() * width, height, 2, 'snow');
         }
         for (const particle of particles) {
@@ -250,19 +353,21 @@
           }
           ctx.restore();
         }
-        if (elapsed < 3950) {
-          requestAnimationFrame(frame);
+        if (elapsed < 6350) {
+          frameId = requestAnimationFrame(frame);
         } else {
-          ctx.clearRect(0, 0, width, height);
-          intro.classList.remove('celebrating');
-          balloons.forEach(balloon => balloon.classList.remove('popped'));
-          reveal();
+          finish();
         }
       }
-      requestAnimationFrame(frame);
+      frameId = requestAnimationFrame(frame);
     }
 
     start.addEventListener('click', celebrate);
+    wishes.addEventListener('click', reveal);
+    skip.addEventListener('click', () => {
+      finish();
+      showName();
+    });
     document.getElementById('replay').addEventListener('click', () => {
       intro.scrollIntoView({ behavior: 'instant' });
       celebrate();
