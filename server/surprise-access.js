@@ -1,6 +1,6 @@
 'use strict';
 
-const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
+const { scryptSync, createHmac, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { config } = require('./db');
@@ -12,15 +12,21 @@ const photos = new Map([
   ['flowers', 'flowers.jpg'], ['candles', 'candles.jpg']
 ]);
 
-const code = () => process.env.SURPRISE_ACCESS_CODE || '';
-const enabled = () => Boolean(code());
-const digest = value => createHash('sha256').update(value).digest();
+const DEFAULT_CODE_DIGEST = Buffer.from('0bf15d8a1856cbcb48cb173d0f41794718d57b35be4e375383e16c09831f6120', 'hex');
+const digest = value => scryptSync(value, 'cricksha-surprise-v1', 32);
+const codeDigest = () => {
+  const override = process.env.SURPRISE_ACCESS_CODE;
+  if (override === undefined) return DEFAULT_CODE_DIGEST;
+  return override ? digest(override) : null;
+};
+const enabled = () => process.env.SURPRISE_ACCESS_CODE !== '';
 const signature = expires => createHmac('sha256', config.sessionSecret)
-  .update(JSON.stringify(['surprise', code(), expires])).digest('hex');
+  .update(JSON.stringify(['surprise', codeDigest()?.toString('hex'), expires])).digest('hex');
 
 function checkCode(guess) {
-  return enabled() && typeof guess === 'string' && guess.length <= 100
-    && timingSafeEqual(digest(guess.trim()), digest(code()));
+  if (typeof guess !== 'string' || guess.length > 100) return false;
+  const expected = codeDigest();
+  return expected !== null && timingSafeEqual(digest(guess.trim()), expected);
 }
 
 function grant(req, res) {
