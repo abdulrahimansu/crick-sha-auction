@@ -8,6 +8,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { config } = require('./db');
 const { HttpError } = require('./errors');
+const surprise = require('./surprise-access');
 const sessions = require('./sessions');
 const auctions = require('./auctions');
 const accounts = require('./accounts');
@@ -125,17 +126,8 @@ async function adminRoute(req, res, parts, method, query) {
   if (!known) return send(res, 404, { error: 'Not found.' });
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
 
-  const surprisePhotos = new Map([
-    ['photo', 'wedding.jpg'], ['vows', 'vows.jpg'], ['cake', 'cake.jpg'],
-    ['flowers', 'flowers.jpg'], ['candles', 'candles.jpg']
-  ]);
-  if (first === 'surprise' && method === 'GET' && parts.length <= 3 && (!id || surprisePhotos.has(id))) {
-    const photo = surprisePhotos.get(id);
-    const file = readFileSync(path.join(__dirname, 'surprise', photo || 'preview.html'));
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-    res.setHeader('Content-Type', photo ? 'image/jpeg' : 'text/html; charset=utf-8');
-    return res.end(file);
+  if (first === 'surprise' && method === 'GET' && parts.length <= 3 && (!id || surprise.photos.has(id))) {
+    return surprise.serve(res, id);
   }
 
   if (first === 'audit' && method === 'GET') return send(res, 200, await accounts.recentAudit(40));
@@ -311,6 +303,28 @@ async function handle(req, res) {
     if (['GET', 'HEAD'].includes(method) && (url.pathname === '/score' || parts[0] === 'score-page')) {
       return await scorePage(res, url.searchParams, method);
     }
+    if (parts[0] === 'surprise') {
+      if (parts.length === 1 && method === 'GET') {
+        if (!surprise.enabled()) return send(res, 404, { error: 'This surprise is not available yet.' });
+        return surprise.hasAccess(req) ? surprise.serve(res, null, true) : surprise.gate(res);
+      }
+      if (parts.length === 2 && parts[1] === 'unlock' && method === 'POST') {
+        if (!surprise.enabled()) return send(res, 404, { error: 'This surprise is not available yet.' });
+        if (!await sessions.allow(`surprise|${sessions.clientIp(req)}`, 8, 5 * 60_000)) {
+          return send(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+        }
+        const body = await readBody(req);
+        if (!surprise.checkCode(body.code)) return send(res, 401, { error: 'That code didn’t match. Try again.' });
+        surprise.grant(req, res);
+        return send(res, 200, { unlocked: true });
+      }
+      if (parts.length === 2 && method === 'GET' && surprise.photos.has(parts[1])) {
+        if (!surprise.hasAccess(req)) return send(res, 401, { error: 'Surprise code required.' });
+        return surprise.serve(res, parts[1]);
+      }
+      return send(res, 404, { error: 'Not found.' });
+    }
+
     if (parts[0] === 'account') {
       if (parts[1] === 'me' && method === 'GET') return await accountMe(req, res);
       if (parts[1] === 'login' && method === 'POST') return await accountLogin(req, res);

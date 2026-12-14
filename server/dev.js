@@ -17,7 +17,7 @@ const pages = { '/': 'index.html', '/register': 'register.html', '/admin': 'admi
 
 http.createServer((req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
-  if (pathname === '/score' || pathname.startsWith('/api/')) { handle(req, res); return; }
+  if (pathname === '/score' || pathname === '/surprise' || pathname.startsWith('/api/')) { handle(req, res); return; }
   const relative = pages[pathname] || decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.join(root, relative);
   if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {

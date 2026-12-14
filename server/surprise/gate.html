@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>A little surprise</title>
+<style>
+  * { box-sizing: border-box; }
+  body { min-height: 100svh; margin: 0; padding: 20px; display: grid; place-items: center; background: radial-gradient(ellipse at 25% 15%, #63317c, transparent 55%), radial-gradient(ellipse at 85% 85%, #743352, transparent 55%), #1c102c; color: #fff0df; font: 16px/1.5 system-ui, sans-serif; }
+  main { width: min(100%, 450px); padding: clamp(24px, 7vw, 48px); border: 1px solid #ffc6d777; border-radius: 24px; background: #271635; text-align: center; }
+  h1 { margin: 0 0 12px; font: italic clamp(38px, 10vw, 59px)/1 Georgia, serif; }
+  label, input, button { display: block; width: 100%; }
+  label { text-align: left; margin: 24px 0 6px; }
+  input, button { padding: 12px; border-radius: 8px; border: 1px solid #ffc6d777; font: inherit; }
+  input { background: #fff1e8; color: #321c39; }
+  button { margin-top: 12px; cursor: pointer; background: #ffd2e7; color: #411c40; font-weight: 700; }
+  :focus-visible { outline: 3px solid #ffe6af; outline-offset: 3px; }
+  #status { min-height: 1.5em; margin-bottom: 0; }
+</style>
+<main>
+  <h1>A little surprise</h1>
+  <p>Enter the secret code to open it.</p>
+  <form id="unlock">
+    <label for="code">Secret code</label>
+    <input id="code" type="password" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <button type="submit">Open surprise</button>
+  </form>
+  <p id="status" role="status"></p>
+</main>
+<script>
+  const form = document.getElementById('unlock');
+  const input = document.getElementById('code');
+  const button = form.querySelector('button');
+  const status = document.getElementById('status');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    button.disabled = true;
+    status.textContent = 'Checking your code…';
+    try {
+      const reply = await fetch('/api/surprise/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: input.value })
+      });
+      const result = await reply.json();
+      if (!reply.ok || !result.unlocked) {
+        status.textContent = result.error || 'Could not open the surprise. Try again.';
+        return;
+      }
+      location.replace('/surprise');
+    } catch {
+      status.textContent = 'Could not check the code. Try again.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</html>
