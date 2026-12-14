@@ -121,9 +121,22 @@ async function adminRoute(req, res, parts, method, query) {
   const isOwner = sessions.read(req)?.role === sessions.OWNER;
   if (first === 'me' && method === 'GET') return send(res, 200, { signedIn: isOwner });
 
-  const known = first === 'audit' || first === 'accounts' || first === 'auctions' || first === 'report';
+  const known = first === 'audit' || first === 'accounts' || first === 'auctions' || first === 'report' || first === 'surprise';
   if (!known) return send(res, 404, { error: 'Not found.' });
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
+
+  const surprisePhotos = new Map([
+    ['photo', 'wedding.jpg'], ['vows', 'vows.jpg'], ['cake', 'cake.jpg'],
+    ['flowers', 'flowers.jpg'], ['candles', 'candles.jpg']
+  ]);
+  if (first === 'surprise' && method === 'GET' && parts.length <= 3 && (!id || surprisePhotos.has(id))) {
+    const photo = surprisePhotos.get(id);
+    const file = readFileSync(path.join(__dirname, 'surprise', photo || 'preview.html'));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Content-Type', photo ? 'image/jpeg' : 'text/html; charset=utf-8');
+    return res.end(file);
+  }
 
   if (first === 'audit' && method === 'GET') return send(res, 200, await accounts.recentAudit(40));
   if (first === 'report' && method === 'GET') return send(res, 200, await accounts.report(query.get('from'), query.get('to')));

@@ -3,7 +3,7 @@
   "version": 2,
   "regions": ["bom1"],
   "builds": [
-    { "src": "api/[...path].js", "use": "@vercel/node", "config": { "includeFiles": ["public/score.html"] } },
+    { "src": "api/[...path].js", "use": "@vercel/node", "config": { "includeFiles": ["public/score.html", "server/surprise/**"] } },
     { "src": "public/**", "use": "@vercel/static" }
   ],
   "routes": [
