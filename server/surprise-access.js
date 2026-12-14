@@ -7,6 +7,8 @@ const { config, collection } = require('./db');
 const { HttpError } = require('./errors');
 
 const COOKIE = 'cricksha.surprise';
+const REVEAL_COOKIE = 'cricksha.surprise-reveal';
+const REVEAL_MS = 60_000;
 const ACCESS_MS = 12 * 60 * 60 * 1000;
 const photos = new Map([
   ['photo', 'wedding.jpg'], ['vows', 'vows.jpg'], ['cake', 'cake.jpg'],
@@ -22,8 +24,8 @@ const codeDigest = () => {
   return override ? digest(override) : null;
 };
 const enabled = () => process.env.SURPRISE_ACCESS_CODE !== '';
-const signature = expires => createHmac('sha256', config.sessionSecret)
-  .update(JSON.stringify(['surprise', codeDigest()?.toString('hex'), expires])).digest('hex');
+const signature = (name, expires) => createHmac('sha256', config.sessionSecret)
+  .update(JSON.stringify([name, codeDigest()?.toString('hex'), expires])).digest('hex');
 
 function checkCode(guess) {
   if (typeof guess !== 'string' || guess.length > 100) return false;
@@ -31,19 +33,35 @@ function checkCode(guess) {
   return expected !== null && timingSafeEqual(digest(guess.trim()), expected);
 }
 
-function grant(req, res) {
-  const expires = String(Date.now() + ACCESS_MS);
+function cookie(req, name, lifetime = 0) {
+  const expires = String(Date.now() + lifetime);
   const secure = req.headers['x-forwarded-proto']?.split(',')[0].trim() === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${COOKIE}=${expires}.${signature(expires)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ACCESS_MS / 1000}${secure}`);
+  const value = lifetime ? `${expires}.${signature(name, expires)}` : '';
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${lifetime / 1000}${secure}`;
 }
 
-function hasAccess(req) {
+function grant(req, res) {
+  res.setHeader('Set-Cookie', [cookie(req, COOKIE, ACCESS_MS), cookie(req, REVEAL_COOKIE, REVEAL_MS)]);
+}
+
+function hasValidCookie(req, name) {
   if (!enabled()) return false;
   const stored = (req.headers.cookie || '').split(';').map(part => part.trim())
-    .find(part => part.startsWith(COOKIE + '='));
-  const [expires, signed, extra] = (stored?.slice(COOKIE.length + 1) || '').split('.');
+    .find(part => part.startsWith(name + '='));
+  const [expires, signed, extra] = (stored?.slice(name.length + 1) || '').split('.');
   if (!/^\d{13}$/.test(expires) || Date.now() >= Number(expires) || extra !== undefined || !/^[a-f0-9]{64}$/.test(signed || '')) return false;
-  return timingSafeEqual(Buffer.from(signed, 'hex'), Buffer.from(signature(expires), 'hex'));
+  return timingSafeEqual(Buffer.from(signed, 'hex'), Buffer.from(signature(name, expires), 'hex'));
+}
+
+const hasAccess = req => hasValidCookie(req, COOKIE);
+
+function openPage(req, res) {
+  if (hasAccess(req) && hasValidCookie(req, REVEAL_COOKIE)) {
+    res.setHeader('Set-Cookie', cookie(req, REVEAL_COOKIE));
+    return serve(res, null, true);
+  }
+  res.setHeader('Set-Cookie', [cookie(req, COOKIE), cookie(req, REVEAL_COOKIE)]);
+  return gate(res);
 }
 
 function sendPrivate(res, type, content) {
@@ -104,4 +122,4 @@ function gate(res) {
   sendPrivate(res, 'text/html; charset=utf-8', readFileSync(path.join(__dirname, 'surprise', 'gate.html')));
 }
 
-module.exports = { photos, enabled, checkCode, grant, hasAccess, serve, gate, savePortrait };
+module.exports = { photos, enabled, checkCode, grant, hasAccess, openPage, serve, savePortrait };
