@@ -126,8 +126,14 @@ async function adminRoute(req, res, parts, method, query) {
   if (!known) return send(res, 404, { error: 'Not found.' });
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
 
+  if (first === 'surprise' && id === 'portrait' && method === 'POST' && parts.length === 3) {
+    const body = await readBody(req);
+    await surprise.savePortrait(body.photo);
+    return send(res, 200, { saved: true });
+  }
+
   if (first === 'surprise' && method === 'GET' && parts.length <= 3 && (!id || surprise.photos.has(id))) {
-    return surprise.serve(res, id);
+    return await surprise.serve(res, id);
   }
 
   if (first === 'audit' && method === 'GET') return send(res, 200, await accounts.recentAudit(40));
@@ -306,7 +312,7 @@ async function handle(req, res) {
     if (parts[0] === 'surprise') {
       if (parts.length === 1 && method === 'GET') {
         if (!surprise.enabled()) return send(res, 404, { error: 'This surprise is not available yet.' });
-        return surprise.hasAccess(req) ? surprise.serve(res, null, true) : surprise.gate(res);
+        return surprise.hasAccess(req) ? await surprise.serve(res, null, true) : surprise.gate(res);
       }
       if (parts.length === 2 && parts[1] === 'unlock' && method === 'POST') {
         if (!surprise.enabled()) return send(res, 404, { error: 'This surprise is not available yet.' });
@@ -320,7 +326,7 @@ async function handle(req, res) {
       }
       if (parts.length === 2 && method === 'GET' && surprise.photos.has(parts[1])) {
         if (!surprise.hasAccess(req)) return send(res, 401, { error: 'Surprise code required.' });
-        return surprise.serve(res, parts[1]);
+        return await surprise.serve(res, parts[1]);
       }
       return send(res, 404, { error: 'Not found.' });
     }
