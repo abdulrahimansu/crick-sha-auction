@@ -125,6 +125,38 @@
     @media (prefers-reduced-motion: reduce) {
       .intro::before, .orbit-frame::after, .name-reveal { animation: none; }
     }
+    .reasons {
+      position: relative; isolation: isolate; overflow: hidden; margin-top: 34px;
+      padding: clamp(24px, 6vw, 70px); text-align: center; color: #fff1e3;
+      background: radial-gradient(ellipse at 83% 0%, #823869, transparent 54%), radial-gradient(ellipse at 8% 88%, #453473, transparent 65%), #22142f;
+      border-radius: 24px;
+    }
+    .reasons::before {
+      content: ''; position: absolute; inset: 0; z-index: -1; opacity: .34;
+      background: radial-gradient(circle, #ffe1ad 0 1px, transparent 2px) 6px 11px / 61px 73px,
+                  radial-gradient(circle, #ffade6 0 1px, transparent 2px) 32px 41px / 109px 97px;
+      mask-image: linear-gradient(#000, transparent 76%);
+    }
+    .reasons h3 { font-size: clamp(34px, 6.6vw, 72px); text-wrap: balance; }
+    .reasons .stars { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; margin: 20px auto 12px; max-width: 240px; }
+    .reason-star { color: #fff0e067; font-size: 15px; line-height: 1; }
+    .reason-star.lit { color: #ffdb8c; text-shadow: 0 0 12px #ffa0cb; }
+    .reasons .count { color: #ffcdf0; font-size: .86rem; font-variant-numeric: tabular-nums; }
+    .reason-card {
+      display: grid; align-content: center; gap: 12px; min-height: 172px;
+      border: 1px solid #ffc0e45c; border-radius: 16px; background: #1e102de0;
+      max-width: 540px; padding: 18px; margin: 17px auto;
+    }
+    .reason-card h4 { font: italic clamp(24px, 5vw, 43px)/1 Georgia, serif; color: #ffd1db; margin: 0; }
+    .reason-card p { max-width: 37ch; margin-inline: auto; }
+    .reason-card.turn { animation: reason-turn .35s ease-out both; }
+    .reason-card.final-note { border-color: #ffdc8c; box-shadow: 0 0 25px #ffbb7957; }
+    @keyframes reason-turn {
+      from { opacity: .38; transform: translateY(6px) scale(.98); }
+      to { opacity: 1; transform: none; }
+    }
+    #next-reason { color: #3d1639; background: linear-gradient(125deg, #ffe9bc, #ffaed2); }
+    @media (prefers-reduced-motion: reduce) { .reason-card.turn { animation: none; } }
   </style>
 </head>
 <body>
@@ -167,6 +199,16 @@
           <img src="/api/admin/surprise/candles" alt="Birthday treats" loading="lazy" width="900" height="821">
         </div>
         <div class="quote"><p class="eyebrow">A birthday wish</p><blockquote>“May this year bring you more of the little things that make you light up.”</blockquote></div>
+        <section class="reasons" aria-labelledby="reasons-title">
+          <h3 id="reasons-title">20 Reasons I’m Glad It’s You</h3>
+          <div class="stars" id="reason-stars" aria-hidden="true"></div>
+          <div class="reason-card" id="reason-card" role="status" aria-live="polite" aria-atomic="true">
+            <p class="count" id="reason-count">0 of 20</p>
+            <h4 id="reason-title">For Shaiba, from Shakir</h4>
+            <p id="reason-text">One little note for every year of you.</p>
+          </div>
+          <button type="button" id="next-reason">Reveal note 1</button>
+        </section>
       </section>
       <div class="anniversary-band">
         <section class="section anniversary" id="anniversary" aria-labelledby="anniversary-title">
@@ -371,6 +413,64 @@
     document.getElementById('replay').addEventListener('click', () => {
       intro.scrollIntoView({ behavior: 'instant' });
       celebrate();
+    });
+
+    const reasons = [
+      ['Your smile', 'I still catch myself smiling when I see you smile.'],
+      ['Your laugh', 'My favorite part of making a bad joke is hearing you laugh anyway.'],
+      ['Your kindness', 'I notice the small things you do when nobody asks.'],
+      ['The way you care', 'You have a way of making people feel looked after.'],
+      ['Your courage', 'I’m proud of the things you’ve done even when you were nervous.'],
+      ['Your patience', 'Thank you for listening while I take the long way to the point.'],
+      ['Your honesty', 'I love that I always get the real answer from you.'],
+      ['Your playful side', 'Some of my favorite conversations with you make no sense to anyone else.'],
+      ['Your little habits', 'There are things you do without thinking that I’d recognize anywhere.'],
+      ['Your dreams', 'I want to be there when the things you’re working toward finally happen.'],
+      ['Our first conversation', 'I wish I could go back and tell myself how much that conversation would mean to me.'],
+      ['Our inside jokes', 'I love how we can look at each other and start laughing without saying a word.'],
+      ['Our wedding day', 'Of all the people there that day, yours was the face I kept looking for.'],
+      ['Our first year', 'I love how many stories we already have that start with “Do you remember?”'],
+      ['Our ordinary days', 'Even an evening with nothing planned feels like time well spent with you.'],
+      ['What you’ve taught me', 'Being with you has made me pay more attention to the little ways we can make each other’s day better.'],
+      ['The moments I keep', 'Some of my favorite memories are the quiet ones we never thought to take a photo of.'],
+      ['What I admire', 'I hope you give yourself as much credit as I give you. I’m proud of you, Shaiba.'],
+      ['My wish for you', 'I hope twenty brings more time for the things you love and at least one surprise even better than this one.'],
+      ['A letter from Shakir', 'Happy 20th birthday, Shaiba. I’m so glad I get to celebrate this birthday and our first anniversary with you. I love you. Always, Shakir.']
+    ];
+    const reasonCard = document.getElementById('reason-card');
+    const reasonButton = document.getElementById('next-reason');
+    const reasonCount = document.getElementById('reason-count');
+    const reasonTitle = document.getElementById('reason-title');
+    const reasonText = document.getElementById('reason-text');
+    const starRow = document.getElementById('reason-stars');
+    const stars = reasons.map(() => {
+      const star = document.createElement('span');
+      star.textContent = '✦';
+      star.className = 'reason-star';
+      starRow.append(star);
+      return star;
+    });
+    let opened = 0;
+
+    reasonButton.addEventListener('click', () => {
+      if (opened === reasons.length) {
+        opened = 0;
+        reasonTitle.textContent = 'For Shaiba, from Shakir';
+        reasonText.textContent = 'One little note for every year of you.';
+      } else {
+        const [title, message] = reasons[opened];
+        opened += 1;
+        reasonTitle.textContent = title;
+        reasonText.textContent = message;
+      }
+      reasonCount.textContent = `${opened} of ${reasons.length}`;
+      stars.forEach((star, index) => star.classList.toggle('lit', index < opened));
+      const finished = opened === reasons.length;
+      reasonButton.textContent = finished ? 'Start again' : `Reveal note ${opened + 1}`;
+      reasonCard.classList.toggle('final-note', finished);
+      reasonCard.classList.remove('turn');
+      void reasonCard.offsetWidth;
+      reasonCard.classList.add('turn');
     });
   </script>
 </body>
