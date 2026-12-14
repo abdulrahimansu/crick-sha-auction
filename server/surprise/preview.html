@@ -20,7 +20,7 @@
     h2 { font-size: clamp(49px, 8vw, 100px); letter-spacing: -.065em; }
     h3 { font-size: clamp(26px, 4vw, 42px); letter-spacing: -.035em; }
     .owner { display: flex; justify-content: space-between; gap: 16px; padding: 9px max(18px, 4vw); background: #2e1420; color: #fbe8dc; font-size: 13px; }
-    .intro { position: relative; isolation: isolate; overflow: hidden; min-height: min(740px, calc(100svh - 39px)); display: grid; place-items: center; padding: 64px 22px; text-align: center; color: #fff0df; background: radial-gradient(ellipse at 50% 80%, #7f304f, #431b2b 70%); }
+    .intro { position: relative; isolation: isolate; overflow: hidden; min-height: min(740px, calc(100svh - 39px)); display: grid; place-items: center; padding: 64px 22px; text-align: center; color: #fff0df; background: radial-gradient(ellipse at 50% 80%, #873450, #451b40 55%, #26163c); }
     .intro-copy { position: relative; z-index: 1; max-width: 780px; }
     .intro h1 em { color: #ffc6c3; font-weight: 400; }
     .intro p { margin: 21px auto 28px; max-width: 25ch; color: #f5d8d1; }
@@ -29,12 +29,17 @@
     #start { background: #fce4cd; color: #502136; }
     .balloon { position: absolute; width: clamp(65px, 12vw, 155px); aspect-ratio: .82; border-radius: 53% 47% 52% 48% / 44% 44% 56% 56%; background: radial-gradient(circle at 30% 24%, #ffffff7d, transparent 30%), var(--balloon); box-shadow: inset -10px -16px 24px #42152660; transform: rotate(var(--tilt)); }
     .balloon::after { content: ''; position: absolute; top: 99%; left: 49%; width: 10px; height: 58px; border-left: 1px solid #ffeece75; border-radius: 50%; }
-    .balloon:nth-child(1) { --balloon: #d97d96; --tilt: -20deg; left: 5%; top: 19%; }
-    .balloon:nth-child(2) { --balloon: #daaa70; --tilt: 11deg; left: 15%; bottom: 10%; width: clamp(53px, 8vw, 105px); }
-    .balloon:nth-child(3) { --balloon: #c86891; --tilt: 18deg; right: 6%; bottom: 17%; }
-    .balloon:nth-child(4) { --balloon: #dcab77; --tilt: -12deg; right: 14%; top: 13%; width: clamp(55px, 8.5vw, 110px); }
-    .balloon:nth-child(5) { --balloon: #aa587f; --tilt: 9deg; right: -3%; top: 34%; }
+    .balloon:nth-child(1) { --balloon: #f871b5; --tilt: -20deg; left: 5%; top: 19%; }
+    .balloon:nth-child(2) { --balloon: #ffc04f; --tilt: 11deg; left: 15%; bottom: 10%; width: clamp(53px, 8vw, 105px); }
+    .balloon:nth-child(3) { --balloon: #4edbd4; --tilt: 18deg; right: 6%; bottom: 17%; }
+    .balloon:nth-child(4) { --balloon: #ff8669; --tilt: -12deg; right: 14%; top: 13%; width: clamp(55px, 8.5vw, 110px); }
+    .balloon:nth-child(5) { --balloon: #a692ff; --tilt: 9deg; right: -3%; top: 34%; }
     .balloon.popped { visibility: hidden; }
+    .intro.celebrating .balloon:not(.popped) { animation: lift .6s ease-out both; }
+    @keyframes lift {
+      from { transform: translateY(0) rotate(var(--tilt)); }
+      to { transform: translateY(-22px) rotate(var(--tilt)) scale(1.09); }
+    }
     canvas { position: absolute; z-index: 2; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     .menu { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; padding: 8px 12px; background: #fcf4ec; border-bottom: 1px solid var(--line); }
     .menu a { text-decoration: none; font-size: 14px; font-weight: 650; padding: 7px 10px; border-radius: 30px; }
@@ -82,7 +87,7 @@
       </div>
       <canvas id="celebration" aria-hidden="true"></canvas>
       <div class="intro-copy">
-        <h1 id="intro-title">Today is <em>yours.</em></h1>
+        <h1 id="intro-title">Today is <em>yours, Shaiba.</em></h1>
         <p>For your birthday, our first anniversary, and all the little moments in between.</p>
         <button type="button" id="start">Start the celebration</button>
       </div>
@@ -93,7 +98,7 @@
       </nav>
       <section class="section" id="birthday" aria-labelledby="birthday-title">
         <div class="eyebrow">Make a wish</div>
-        <h2 id="birthday-title" tabindex="-1">Happy birthday, my love.</h2>
+        <h2 id="birthday-title" tabindex="-1">Happy birthday, Shaiba.</h2>
         <p class="wish">I hope your day is full of the things you love, from the first slice of cake to the last laugh of the evening. I’m so happy I get to celebrate you.</p>
         <div class="birthday-photos">
           <img src="/api/admin/surprise/cake" alt="A celebration cake" loading="lazy" width="900" height="662">
@@ -106,7 +111,7 @@
         <section class="section anniversary" id="anniversary" aria-labelledby="anniversary-title">
           <div>
             <div class="eyebrow">One year of us</div>
-            <h2 id="anniversary-title">Happy first anniversary.</h2>
+            <h2 id="anniversary-title">Happy first anniversary, Shaiba.</h2>
             <p class="wish">I remember our wedding day, but I think just as often about the evenings we spent talking long after we said goodnight. Thank you for making this first year feel so much like home.</p>
           </div>
           <figure>
@@ -143,7 +148,7 @@
     const canvas = document.getElementById('celebration');
     const balloons = [...intro.querySelectorAll('.balloon')];
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    const colors = ['#ffd4a3', '#ed8cad', '#fff2e1', '#d5ace8', '#ffb96f'];
+    const colors = ['#ff73bb', '#64f1e0', '#ffe170', '#bb9eff', '#ff956e', '#82c8ff'];
 
     function reveal() {
       story.hidden = false;
@@ -174,20 +179,33 @@
       balloons.forEach(balloon => balloon.classList.remove('popped'));
       const bursts = balloons.map((balloon, index) => {
         const box = balloon.getBoundingClientRect();
-        return { balloon, time: 300 + index * 250, x: box.left - introRect.left + box.width / 2, y: box.top - introRect.top + box.height / 2 };
+        return { balloon, time: 420 + index * 235, x: box.left - introRect.left + box.width / 2, y: box.top - introRect.top + box.height / 2 - 20 };
       });
+      intro.classList.add('celebrating');
       const particles = [];
+      const waves = [
+        { time: 1600, draw: () => {
+          spray(width * .07, height * .9, 75, 'ribbon', -.86);
+          spray(width * .93, height * .9, 75, 'ribbon', -2.28);
+        } },
+        { time: 2450, draw: () => {
+          for (const part of [.22, .5, .78]) {
+            spray(width * part, height * (part === .5 ? .26 : .39), 54, 'spark');
+          }
+        } }
+      ];
       const began = performance.now();
       let last = began;
 
-      function spray(x, y, count, snow) {
+      function spray(x, y, count, shape, direction) {
+        const snow = shape === 'snow';
         for (let index = 0; index < count; index++) {
-          const angle = Math.random() * Math.PI * 2;
-          const speed = 60 + Math.random() * 300;
+          const angle = direction === undefined ? Math.random() * Math.PI * 2 : direction + (Math.random() - .5) * .8;
+          const speed = direction === undefined ? 60 + Math.random() * 300 : 230 + Math.random() * 440;
           particles.push({
             x, y, vx: Math.cos(angle) * speed, vy: snow ? -speed : Math.sin(angle) * speed,
             color: snow ? '#fff7ed' : colors[index % colors.length], size: 2 + Math.random() * 5,
-            spin: Math.random() * 6, age: 0, life: .8 + Math.random() * 1.4, snow
+            spin: Math.random() * 6, age: 0, life: .85 + Math.random() * 1.4, shape, snow
           });
         }
       }
@@ -200,10 +218,14 @@
         while (bursts.length && elapsed >= bursts[0].time) {
           const burst = bursts.shift();
           burst.balloon.classList.add('popped');
-          spray(burst.x, burst.y, 34, false);
+          spray(burst.x, burst.y, 42, 'ribbon');
+          spray(burst.x, burst.y, 22, 'spark');
         }
-        if (elapsed > 800 && elapsed < 1900) {
-          spray(Math.random() * width, height, 2, true);
+        while (waves.length && elapsed >= waves[0].time) {
+          waves.shift().draw();
+        }
+        if (elapsed > 1750 && elapsed < 2950) {
+          spray(Math.random() * width, height, 2, 'snow');
         }
         for (const particle of particles) {
           particle.age += dt;
@@ -220,15 +242,19 @@
             ctx.beginPath();
             ctx.arc(0, 0, particle.size / 2, 0, Math.PI * 2);
             ctx.fill();
+          } else if (particle.shape === 'spark') {
+            ctx.fillRect(-particle.size, -1, particle.size * 2, 2);
+            ctx.fillRect(-1, -particle.size, 2, particle.size * 2);
           } else {
-            ctx.fillRect(0, 0, particle.size, particle.size * 1.5);
+            ctx.fillRect(0, 0, particle.size, particle.size * 2.4);
           }
           ctx.restore();
         }
-        if (elapsed < 3100) {
+        if (elapsed < 3950) {
           requestAnimationFrame(frame);
         } else {
           ctx.clearRect(0, 0, width, height);
+          intro.classList.remove('celebrating');
           balloons.forEach(balloon => balloon.classList.remove('popped'));
           reveal();
         }
