@@ -5,9 +5,8 @@
 // It uses only the plain Node request/response objects, so it runs on Vercel and in `node server/dev.js`.
 
 const { readFileSync } = require('node:fs');
-const { createHash, timingSafeEqual } = require('node:crypto');
 const path = require('node:path');
-const { config, collection } = require('./db');
+const { config } = require('./db');
 const { HttpError } = require('./errors');
 const surprise = require('./surprise-access');
 const sessions = require('./sessions');
@@ -310,23 +309,6 @@ async function handle(req, res) {
     if (['GET', 'HEAD'].includes(method) && (url.pathname === '/score' || parts[0] === 'score-page')) {
       return await scorePage(res, url.searchParams, method);
     }
-    if (url.pathname === '/api/surprise/portrait-transfer' && method === 'POST') {
-      const digest = value => createHash('sha256').update(value).digest();
-      const matches = (value, expected) => typeof value === 'string'
-        && timingSafeEqual(digest(value), Buffer.from(expected, 'hex'));
-      const token = header(req, 'x-portrait-transfer');
-      if (!matches(token, '5b308984e328e8d4a2a9214f8fd766b45f4a6b734df434799a88e80c7a21a883')) return send(res, 404, { error: 'Not found.' });
-      const { jpeg } = await readBody(req);
-      if (!matches(jpeg, '9ee33fc6e0bc47eba8a236e92ac0a6fed87d2748be18b7f494a3972458a242ef')) return send(res, 400, { error: 'The photo does not match this transfer.' });
-      const media = await collection('surprise_media');
-      const current = await media.findOne({ _id: 'shaiba-portrait' });
-      if (current?.jpeg === jpeg) return send(res, 200, { saved: true });
-      if (!matches(current?.jpeg, '56e893be319a549069289a60d8f63be23ad0d4a7f511e1490df532d3bd89e649')) return send(res, 409, { error: 'The existing portrait changed.' });
-      const result = await media.updateOne({ _id: 'shaiba-portrait', jpeg: current.jpeg }, { $set: { jpeg } });
-      if (!result.modifiedCount) return send(res, 409, { error: 'The existing portrait changed.' });
-      return send(res, 200, { saved: true });
-    }
-
     if (parts[0] === 'surprise') {
       if (parts.length === 1 && method === 'GET') {
         if (!surprise.enabled()) return send(res, 404, { error: 'This surprise is not available yet.' });
