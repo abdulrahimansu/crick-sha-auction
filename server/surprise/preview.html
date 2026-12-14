@@ -250,7 +250,7 @@
     }
     .gift-quiz button, #gift-next { background: linear-gradient(125deg, #ffe9bc, #ffaed2); color: #3d1639; }
     .quiz-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-    #skip-clue { color: #fff1e9; background: #301840; border-color: #ffbedd65; }
+    #skip-clue, #show-hint { color: #fff1e9; background: #301840; border-color: #ffbedd65; }
   </style>
 </head>
 <body>
@@ -295,11 +295,13 @@
           <form class="gift-quiz" id="gift-quiz">
             <p class="eyebrow" id="quiz-progress"></p>
             <label id="quiz-question" for="quiz-answer"></label>
-            <input id="quiz-answer" type="text" placeholder="Type your guess" autocomplete="off" maxlength="100" required aria-describedby="quiz-feedback">
+            <input id="quiz-answer" type="text" placeholder="Type your guess" autocomplete="off" maxlength="100" required aria-describedby="quiz-feedback quiz-hint">
             <div class="quiz-actions">
               <button type="submit">Unlock the gift</button>
+              <button type="button" id="show-hint" aria-expanded="false" aria-controls="quiz-hint">Hint</button>
               <button type="button" id="skip-clue">Skip for now</button>
             </div>
+            <p class="gift-help" id="quiz-hint" role="status" hidden></p>
           </form>
           <p class="gift-help" id="quiz-feedback" role="status"></p>
           <div class="reason-card" id="reason-card" hidden>
@@ -570,22 +572,22 @@
     });
     // These sample clues are in wrapped-gift order. Replace each clue and its accepted answers together.
     const questions = [
-      ['I happen in a second, but a camera can keep me forever. What do I do when I see your face light up?', ['smile', 'you smile']],
-      ['What taste do we call the opposite of bitter, and also use to describe a kind gesture?', ['sweet', 'sweetness']],
-      ['What do you call the little colorful leaves that make up a flower?', ['petals', 'petal']],
-      ['When your toes get cold, what five-letter word would you use for feeling snug and warm again?', ['cozy', 'cosy']],
-      ['I’m the part of your body between your hand and your arm. What am I?', ['wrist']],
-      ['I dance without feet and disappear when you blow on me. What am I?', ['flame', 'a flame', 'fire']],
-      ['I copy every face you make and never say a word. What do you see looking back?', ['reflection', 'your reflection', 'my reflection']],
-      ['When the score is even and we need one more round to find a winner, what do we call that extra round?', ['tiebreaker', 'tie breaker', 'tie-break']],
-      ['What do you call it when your hair has a tail but you’re definitely not a horse?', ['ponytail', 'a ponytail']],
-      ['What five-letter word can mean something you see while asleep or something you hope to achieve?', ['dream', 'dreams']],
-      ['If I leave a story halfway through, what numbered part do I need to find when I come back?', ['page', 'page number', 'the page']],
-      ['What four-letter word do we use for the little things that unlock doors?', ['keys', 'key']],
-      ['What two words do people famously say when they promise to marry each other?', ['i do']],
-      ['What’s the first thing we say when an old picture brings a story back to us? “Do you ___?”', ['remember']],
-      ['What three-letter drink warms your hands before you even take a sip?', ['tea', 'chai']],
-      ['What’s the word for a list of ingredients and steps you follow to make a dish?', ['recipe', 'a recipe']],
+      ['Shaiba, you look extra good when you ___.', ['shine'], 'Starts with S. Five letters.'],
+      ['You’ve decided what to wear. I ask if you’re ready. What do you say? “Five more ___.”', ['minutes', 'minute', 'mins', 'five more minutes', '5 more minutes'], 'It’s a unit of time.'],
+      ['Ready for another trip with me? Take the first ___.', ['step', 'a step'], 'One foot in front of the other.'],
+      ['When you walk past me, I’m going to say, “You ___ amazing.”', ['smell', 'you smell amazing'], 'You use your nose for this.'],
+      ['If we made the front page, we’d be the ___ story.', ['cover', 'cover story'], 'Rhymes with lover.'],
+      ['After a spicy bite, how do you want your next sip to feel?', ['cold', 'cool', 'chilled', 'ice cold'], 'The opposite of hot.'],
+      ['One more photo, Shaiba. Look at me and ___.', ['smile', 'say cheese', 'cheese'], 'Show me your happy face.'],
+      ['I’ll take you somewhere with palm trees, sand, and waves. Where are we going?', ['beach', 'the beach', 'a beach', 'seaside'], 'Your feet might get sandy.'],
+      ['If I bring you roses, what do I need to watch out for?', ['thorns', 'thorn'], 'The pointy bits on the stems.'],
+      ['If I call just to hear your voice, what’s the first thing you say?', ['hello', 'hi', 'hey', 'hiya', 'salaam', 'salam', 'assalamu alaikum'], 'Five letters, starts with H.'],
+      ['What do I call that little shine on your face when you’re happy?', ['glow', 'a glow', 'your glow'], 'Rhymes with show.'],
+      ['I hear the first bite from across the table. What sound did it make?', ['crunch', 'a crunch', 'crunchy', 'crispy'], 'Rhymes with lunch.'],
+      ['If I ask you to share the last bite, how many pieces should we split it into?', ['two', '2', 'two pieces', '2 pieces'], 'One for you, one for me.'],
+      ['On our wedding day, you were the one I couldn’t take my eyes off. You were the ___.', ['bride', 'the bride'], 'Five letters, starts with B.'],
+      ['I say I’ve lost my keys. What part of my trousers do you tell me to check first?', ['pocket', 'pockets', 'your pocket', 'your pockets', 'trouser pocket'], 'A little space in the fabric for small things.'],
+      ['Back in school, which bell were we happiest to hear before lunch?', ['break', 'break time', 'recess', 'interval', 'lunch break', 'lunch bell', 'break bell'], '“It’s ___ time!”'],
       ['What’s the word for something you recall from the past, even if nobody took a photo?', ['memory', 'a memory', 'memories']],
       ['Which sense can take you back to a place before you even open your eyes?', ['smell', 'sense of smell', 'scent']],
       ['Before you blow out the birthday candles, what do you make in secret?', ['wish', 'a wish', 'birthday wish']],
@@ -597,6 +599,8 @@
     const quizAnswer = document.getElementById('quiz-answer');
     const quizFeedback = document.getElementById('quiz-feedback');
     const skipClue = document.getElementById('skip-clue');
+    const hintButton = document.getElementById('show-hint');
+    const quizHint = document.getElementById('quiz-hint');
     const giftControls = document.getElementById('gift-controls');
     const lastGift = reasons.length - 1;
     let currentGift = 0;
@@ -620,7 +624,12 @@
       reasonCard.hidden = true;
       giftControls.hidden = true;
       quizProgress.textContent = `Question ${currentGift + 1} of ${questionOrder.length}`;
-      quizQuestion.textContent = questions[questionOrder[currentGift]][0];
+      const [question, , hint] = questions[questionOrder[currentGift]];
+      quizQuestion.textContent = question;
+      quizHint.textContent = hint ?? '';
+      quizHint.hidden = true;
+      hintButton.hidden = !hint;
+      hintButton.setAttribute('aria-expanded', 'false');
       quizAnswer.value = '';
       skipClue.hidden = currentGift >= lastGift - 1;
       quizFeedback.textContent = '';
@@ -664,6 +673,11 @@
         quizAnswer.focus();
         quizAnswer.select();
       }
+    });
+
+    hintButton.addEventListener('click', () => {
+      quizHint.hidden = !quizHint.hidden;
+      hintButton.setAttribute('aria-expanded', String(!quizHint.hidden));
     });
 
     skipClue.addEventListener('click', () => {
