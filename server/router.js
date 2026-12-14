@@ -5,9 +5,8 @@
 // It uses only the plain Node request/response objects, so it runs on Vercel and in `node server/dev.js`.
 
 const { readFileSync } = require('node:fs');
-const { createHash, timingSafeEqual } = require('node:crypto');
 const path = require('node:path');
-const { config, collection } = require('./db');
+const { config } = require('./db');
 const { HttpError } = require('./errors');
 const surprise = require('./surprise-access');
 const sessions = require('./sessions');
@@ -310,23 +309,6 @@ async function handle(req, res) {
     if (['GET', 'HEAD'].includes(method) && (url.pathname === '/score' || parts[0] === 'score-page')) {
       return await scorePage(res, url.searchParams, method);
     }
-    if (url.pathname === '/api/surprise/portrait-transfer' && method === 'POST') {
-      const digest = value => createHash('sha256').update(value).digest();
-      const matches = (value, expected) => typeof value === 'string'
-        && timingSafeEqual(digest(value), Buffer.from(expected, 'hex'));
-      const token = header(req, 'x-portrait-transfer');
-      if (!matches(token, '16ba97666d2070be0f46478e74e8bb08fceb5e66a802e435d4bb32aba72ec7ab')) return send(res, 404, { error: 'Not found.' });
-      const { jpeg } = await readBody(req);
-      if (!matches(jpeg, '56e893be319a549069289a60d8f63be23ad0d4a7f511e1490df532d3bd89e649')) return send(res, 400, { error: 'The photo does not match this transfer.' });
-      try {
-        await (await collection('surprise_media')).insertOne({ _id: 'shaiba-portrait', jpeg });
-      } catch (error) {
-        if (error?.code === 11000) return send(res, 409, { error: 'A countdown portrait already exists.' });
-        throw error;
-      }
-      return send(res, 201, { saved: true });
-    }
-
     if (parts[0] === 'surprise') {
       if (parts.length === 1 && method === 'GET') {
         if (!surprise.enabled()) return send(res, 404, { error: 'This surprise is not available yet.' });
