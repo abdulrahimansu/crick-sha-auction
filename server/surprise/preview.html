@@ -209,7 +209,7 @@
       .reason-card.turn, .reason-card.turn .reason-motif { animation: none; }
     }
     .gift-date { color: #ffd7b0; margin-bottom: 8px; }
-    .reason-card { min-height: 295px; touch-action: pan-y pinch-zoom; }
+    .reason-card { min-height: 295px; }
     .reason-card .count { font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
     .reason-card .reason-motif { font-size: clamp(36px, 11vw, 84px); }
     .reason-card[data-scene="orbit"] { border-radius: 100px 100px 22px 22px; }
@@ -235,8 +235,20 @@
     .gift-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
     .gift-controls button { color: #fff1e9; background: #301840; border-color: #ffbedd65; padding: 10px 15px; }
     .gift-controls button:disabled { cursor: default; opacity: .45; }
-    #gift-play { background: #ffdaed; color: #481d45; }
     .gift-help { color: #ffe0ee; font-size: .86rem; margin: 14px auto 0; max-width: 42ch; }
+    .gift-quiz {
+      display: grid; justify-items: center; gap: 13px; max-width: 540px;
+      margin: 20px auto 0; padding: clamp(18px, 5vw, 35px);
+      border: 1px solid #ffc0e45c; border-radius: 16px;
+      background: radial-gradient(ellipse at top left, #5c2d5b, #261530 78%);
+    }
+    .gift-quiz .eyebrow { color: #ffd7b0; }
+    .gift-quiz label { font: italic clamp(24px, 5vw, 36px)/1.2 Georgia, serif; text-wrap: balance; }
+    .gift-quiz input {
+      width: min(100%, 320px); padding: 11px 14px; border: 1px solid #a56b99;
+      border-radius: 8px; font: inherit; color: #3d1639; background: #fff6f2;
+    }
+    .gift-quiz button, #gift-next { background: linear-gradient(125deg, #ffe9bc, #ffaed2); color: #3d1639; }
   </style>
 </head>
 <body>
@@ -260,8 +272,8 @@
           <span class="star-mark" aria-hidden="true">✦</span>
           <h2 tabindex="-1" id="shaiba-name">Shaiba</h2>
           <p class="birthday-line">Happy 20th birthday, my love.</p>
-          <p>For your 20th birthday, I wrapped 20 gifts for you, one for every year. Read each note, then open the gift with the matching number. — Shakir</p>
-          <button type="button" id="continue">Start opening your gifts <span aria-hidden="true">↓</span></button>
+          <p>For your 20th birthday, I wrapped 20 gifts for you, one for every year. Solve each clue to find out which wrapped gift to open. Twenty questions, twenty gifts. — Shakir</p>
+          <button type="button" id="continue">Start the gift quiz <span aria-hidden="true">↓</span></button>
         </div>
       </div>
       <button type="button" id="skip" hidden>Skip animation</button>
@@ -278,18 +290,22 @@
           <p class="eyebrow gift-date"><time datetime="2027-01-18">January 18</time></p>
           <h3 id="reasons-title" tabindex="-1">20 Gifts for 20 Years</h3>
           <div class="stars" id="reason-stars" aria-hidden="true"></div>
-          <div class="reason-card" id="reason-card" tabindex="0" role="group" aria-label="Gift story" aria-describedby="gift-help" aria-live="polite" aria-atomic="true">
+          <form class="gift-quiz" id="gift-quiz">
+            <p class="eyebrow" id="quiz-progress"></p>
+            <label id="quiz-question" for="quiz-answer"></label>
+            <input id="quiz-answer" type="text" placeholder="Type your guess" autocomplete="off" maxlength="100" required aria-describedby="quiz-feedback">
+            <button type="submit">Unlock the gift</button>
+          </form>
+          <p class="gift-help" id="quiz-feedback" role="status"></p>
+          <div class="reason-card" id="reason-card" hidden>
             <span class="reason-motif" id="reason-motif" aria-hidden="true">✦</span>
-            <p class="count" id="reason-count">Gift 1 of 20</p>
-            <h4 id="reason-title">For Shaiba, from Shakir</h4>
-            <p id="reason-text">Open the note first, then find the wrapped gift with the same number.</p>
+            <p class="count" id="reason-count"></p>
+            <h4 id="reason-title" tabindex="-1"></h4>
+            <p id="reason-text"></p>
           </div>
-          <div class="gift-controls" aria-label="Gift story controls">
-            <button type="button" id="gift-previous" disabled>Previous</button>
-            <button type="button" id="gift-play" aria-pressed="false">Play story</button>
-            <button type="button" id="gift-next">Next</button>
+          <div class="gift-controls" id="gift-controls" hidden>
+            <button type="button" id="gift-next">Next question</button>
           </div>
-          <p class="gift-help" id="gift-help">Swipe to turn the page, or play the story hands-free. Match each number to its wrapped gift.</p>
         </section>
         <div class="birthday-photos">
           <img src="/api/admin/surprise/cake" alt="A celebration cake" loading="lazy" width="900" height="662">
@@ -528,9 +544,7 @@
       ['Always, Shakir', 'Happy 20th birthday, Shaiba. I’m so glad I get to celebrate this birthday and our first anniversary with you. I love you.']
     ];
     const reasonCard = document.getElementById('reason-card');
-    const previousGift = document.getElementById('gift-previous');
     const nextGift = document.getElementById('gift-next');
-    const playGifts = document.getElementById('gift-play');
     const reasonCount = document.getElementById('reason-count');
     const reasonTitle = document.getElementById('reason-title');
     const reasonText = document.getElementById('reason-text');
@@ -549,85 +563,109 @@
       starRow.append(star);
       return star;
     });
+    // These sample clues are in wrapped-gift order. Replace each clue and its accepted answers together.
+    const questions = [
+      ['I happen in a second, but a camera can keep me forever. What do I do when I see your face light up?', ['smile', 'you smile']],
+      ['What taste do we call the opposite of bitter, and also use to describe a kind gesture?', ['sweet', 'sweetness']],
+      ['What do you call the little colorful leaves that make up a flower?', ['petals', 'petal']],
+      ['When your toes get cold, what five-letter word would you use for feeling snug and warm again?', ['cozy', 'cosy']],
+      ['I’m the part of your body between your hand and your arm. What am I?', ['wrist']],
+      ['I dance without feet and disappear when you blow on me. What am I?', ['flame', 'a flame', 'fire']],
+      ['I copy every face you make and never say a word. What do you see looking back?', ['reflection', 'your reflection', 'my reflection']],
+      ['When the score is even and we need one more round to find a winner, what do we call that extra round?', ['tiebreaker', 'tie breaker', 'tie-break']],
+      ['What do you call it when your hair has a tail but you’re definitely not a horse?', ['ponytail', 'a ponytail']],
+      ['What five-letter word can mean something you see while asleep or something you hope to achieve?', ['dream', 'dreams']],
+      ['If I leave a story halfway through, what numbered part do I need to find when I come back?', ['page', 'page number', 'the page']],
+      ['What four-letter word do we use for the little things that unlock doors?', ['keys', 'key']],
+      ['What two words do people famously say when they promise to marry each other?', ['i do']],
+      ['What’s the first thing we say when an old picture brings a story back to us? “Do you ___?”', ['remember']],
+      ['What three-letter drink warms your hands before you even take a sip?', ['tea', 'chai']],
+      ['What’s the word for a list of ingredients and steps you follow to make a dish?', ['recipe', 'a recipe']],
+      ['What’s the word for something you recall from the past, even if nobody took a photo?', ['memory', 'a memory', 'memories']],
+      ['Which sense can take you back to a place before you even open your eyes?', ['smell', 'sense of smell', 'scent']],
+      ['Before you blow out the birthday candles, what do you make in secret?', ['wish', 'a wish', 'birthday wish']],
+      ['What signing-off words finish this message from me to you? “With ___.”', ['love', 'with love']]
+    ];
+    const quiz = document.getElementById('gift-quiz');
+    const quizProgress = document.getElementById('quiz-progress');
+    const quizQuestion = document.getElementById('quiz-question');
+    const quizAnswer = document.getElementById('quiz-answer');
+    const quizFeedback = document.getElementById('quiz-feedback');
+    const giftControls = document.getElementById('gift-controls');
     const lastGift = reasons.length - 1;
     let currentGift = 0;
-    let playback;
-    let swipeStart;
+    let unlocked = false;
 
-    function pauseGifts() {
-      clearInterval(playback);
-      playback = undefined;
-      playGifts.textContent = currentGift === lastGift ? 'Replay story' : 'Play story';
-      playGifts.setAttribute('aria-pressed', 'false');
-      reasonCard.setAttribute('aria-live', 'polite');
+    function normalizeAnswer(value) {
+      return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     }
 
-    function showGift(index) {
-      currentGift = Math.max(0, Math.min(index, lastGift));
-      const [title, message] = reasons[currentGift];
-      const number = currentGift + 1;
-      reasonCount.textContent = `Gift ${number} of ${reasons.length}`;
+    // Shuffle the first nineteen clues while keeping the final gift as the closing message.
+    const questionOrder = questions.map((_, index) => index).slice(0, lastGift);
+    for (let index = questionOrder.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [questionOrder[index], questionOrder[other]] = [questionOrder[other], questionOrder[index]];
+    }
+    questionOrder.push(lastGift);
+
+    function showQuestion(focusInput = false) {
+      unlocked = false;
+      quiz.hidden = false;
+      reasonCard.hidden = true;
+      giftControls.hidden = true;
+      quizProgress.textContent = `Question ${currentGift + 1} of ${questionOrder.length}`;
+      quizQuestion.textContent = questions[questionOrder[currentGift]][0];
+      quizAnswer.value = '';
+      quizFeedback.textContent = '';
+      if (focusInput) quizAnswer.focus();
+    }
+
+    function unlockGift() {
+      unlocked = true;
+      quiz.hidden = true;
+      reasonCard.hidden = false;
+      giftControls.hidden = currentGift === lastGift;
+      const giftIndex = questionOrder[currentGift];
+      const giftNumber = giftIndex + 1;
+      quizFeedback.textContent = currentGift === lastGift
+        ? `All 20 gifts unlocked! Open wrapped gift ${giftNumber}.`
+        : `Correct! Open wrapped gift ${giftNumber}.`;
+      const [title, message] = reasons[giftIndex];
+      reasonCount.textContent = `Gift ${giftNumber} of ${reasons.length}`;
       reasonTitle.textContent = title;
       reasonText.textContent = message;
-      reasonMotif.textContent = motifs[currentGift];
-      reasonCard.dataset.scene = scenes[currentGift % scenes.length];
-      reasonCard.style.setProperty('--hue', (currentGift * 137 + 29) % 360);
-      reasonCard.style.setProperty('--reveal', reveals[currentGift % reveals.length]);
-      stars.forEach((star, position) => star.classList.toggle('lit', position <= currentGift));
+      reasonMotif.textContent = motifs[giftIndex];
+      reasonCard.dataset.scene = scenes[giftIndex % scenes.length];
+      reasonCard.style.setProperty('--hue', (giftIndex * 137 + 29) % 360);
+      reasonCard.style.setProperty('--reveal', reveals[giftIndex % reveals.length]);
+      stars[currentGift].classList.add('lit');
       reasonCard.classList.toggle('final-note', currentGift === lastGift);
       reasonCard.classList.remove('turn');
       void reasonCard.offsetWidth;
       reasonCard.classList.add('turn');
-      previousGift.disabled = currentGift === 0;
-      nextGift.disabled = currentGift === lastGift;
-      if (!playback || currentGift === lastGift) pauseGifts();
+      reasonTitle.focus();
     }
 
-    function stepGift(direction) {
-      pauseGifts();
-      const target = currentGift + direction;
-      if (target >= 0 && target <= lastGift) showGift(target);
-    }
-
-    previousGift.addEventListener('click', () => stepGift(-1));
-    nextGift.addEventListener('click', () => stepGift(1));
-    playGifts.addEventListener('click', () => {
-      if (playback) {
-        pauseGifts();
-        return;
-      }
-      if (currentGift === lastGift) showGift(0);
-      playGifts.textContent = 'Pause story';
-      playGifts.setAttribute('aria-pressed', 'true');
-      reasonCard.setAttribute('aria-live', 'off');
-      playback = setInterval(() => showGift(currentGift + 1), 14000);
-    });
-
-    reasonCard.addEventListener('keydown', event => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    quiz.addEventListener('submit', event => {
       event.preventDefault();
-      stepGift(event.key === 'ArrowLeft' ? -1 : 1);
-    });
-    reasonCard.addEventListener('pointerdown', event => {
-      if (event.pointerType === 'touch' && event.isPrimary) {
-        swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      if (unlocked) return;
+      const guess = normalizeAnswer(quizAnswer.value);
+      if (guess && questions[questionOrder[currentGift]][1].some(answer => normalizeAnswer(answer) === guess)) {
+        unlockGift();
+      } else {
+        quizFeedback.textContent = 'Not quite. Take another guess!';
+        quizAnswer.focus();
+        quizAnswer.select();
       }
     });
-    reasonCard.addEventListener('pointercancel', () => { swipeStart = undefined; });
-    reasonCard.addEventListener('pointerup', event => {
-      if (swipeStart?.id !== event.pointerId) return;
-      const dx = event.clientX - swipeStart.x;
-      const dy = event.clientY - swipeStart.y;
-      swipeStart = undefined;
-      if (Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.5) stepGift(dx < 0 ? 1 : -1);
+
+    nextGift.addEventListener('click', () => {
+      if (!unlocked || currentGift === lastGift) return;
+      currentGift++;
+      showQuestion(true);
     });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) pauseGifts();
-    });
-    new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) pauseGifts();
-    }).observe(reasonCard);
-    showGift(0);
+
+    showQuestion();
   </script>
 </body>
 </html>
