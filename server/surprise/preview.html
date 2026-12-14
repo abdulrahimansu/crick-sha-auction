@@ -249,6 +249,8 @@
       border-radius: 8px; font: inherit; color: #3d1639; background: #fff6f2;
     }
     .gift-quiz button, #gift-next { background: linear-gradient(125deg, #ffe9bc, #ffaed2); color: #3d1639; }
+    .quiz-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    #skip-clue { color: #fff1e9; background: #301840; border-color: #ffbedd65; }
   </style>
 </head>
 <body>
@@ -294,7 +296,10 @@
             <p class="eyebrow" id="quiz-progress"></p>
             <label id="quiz-question" for="quiz-answer"></label>
             <input id="quiz-answer" type="text" placeholder="Type your guess" autocomplete="off" maxlength="100" required aria-describedby="quiz-feedback">
-            <button type="submit">Unlock the gift</button>
+            <div class="quiz-actions">
+              <button type="submit">Unlock the gift</button>
+              <button type="button" id="skip-clue">Skip for now</button>
+            </div>
           </form>
           <p class="gift-help" id="quiz-feedback" role="status"></p>
           <div class="reason-card" id="reason-card" hidden>
@@ -591,6 +596,7 @@
     const quizQuestion = document.getElementById('quiz-question');
     const quizAnswer = document.getElementById('quiz-answer');
     const quizFeedback = document.getElementById('quiz-feedback');
+    const skipClue = document.getElementById('skip-clue');
     const giftControls = document.getElementById('gift-controls');
     const lastGift = reasons.length - 1;
     let currentGift = 0;
@@ -616,6 +622,7 @@
       quizProgress.textContent = `Question ${currentGift + 1} of ${questionOrder.length}`;
       quizQuestion.textContent = questions[questionOrder[currentGift]][0];
       quizAnswer.value = '';
+      skipClue.hidden = currentGift >= lastGift - 1;
       quizFeedback.textContent = '';
       if (focusInput) quizAnswer.focus();
     }
@@ -657,6 +664,14 @@
         quizAnswer.focus();
         quizAnswer.select();
       }
+    });
+
+    skipClue.addEventListener('click', () => {
+      if (unlocked || currentGift >= lastGift - 1) return;
+      const [deferred] = questionOrder.splice(currentGift, 1);
+      questionOrder.splice(lastGift - 1, 0, deferred);
+      showQuestion(true);
+      quizFeedback.textContent = 'Clue saved for later. That gift is still locked.';
     });
 
     nextGift.addEventListener('click', () => {
