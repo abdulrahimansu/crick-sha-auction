@@ -62,6 +62,7 @@
     @keyframes name-in { from { opacity: 0; transform: translateY(24px) scale(.82); filter: blur(14px); } to { opacity: 1; transform: none; filter: none; } }
     .name-reveal h2 { font-style: italic; font-size: clamp(95px, 20vw, 260px); line-height: .84; color: #ffd8d1; letter-spacing: -.085em; text-shadow: 0 0 90px #ff53b36b; }
     .name-reveal p { margin: 25px auto 23px; }
+    .name-reveal .birthday-line { font: italic clamp(22px, 4vw, 34px)/1.15 Georgia, serif; color: #ffddb2; margin: 16px auto 0; }
     .star-mark { display: block; color: #ffdfae; font-size: 27px; margin-bottom: 20px; }
     .balloon { position: absolute; width: clamp(65px, 12vw, 155px); aspect-ratio: .82; border-radius: 53% 47% 52% 48% / 44% 44% 56% 56%; background: radial-gradient(circle at 30% 24%, #ffffff7d, transparent 30%), var(--balloon); box-shadow: inset -10px -16px 24px #42152660; transform: rotate(var(--tilt)); }
     .balloon::after { content: ''; position: absolute; top: 99%; left: 49%; width: 10px; height: 58px; border-left: 1px solid #ffeece75; border-radius: 50%; }
@@ -157,6 +158,62 @@
     }
     #next-reason { color: #3d1639; background: linear-gradient(125deg, #ffe9bc, #ffaed2); }
     @media (prefers-reduced-motion: reduce) { .reason-card.turn { animation: none; } }
+    #reasons-title { scroll-margin-top: 86px; }
+    .reason-card {
+      --hue: 308;
+      position: relative; isolation: isolate; overflow: hidden;
+      min-height: 225px; padding: 20px 22px 25px;
+      border-color: hsl(var(--hue) 74% 76% / .65);
+      background: radial-gradient(ellipse at 90% 0%, hsl(var(--hue) 52% 36%), transparent 70%), #1b1027;
+      box-shadow: 0 9px 26px #170c26a0;
+    }
+    .reason-card::before {
+      content: ''; position: absolute; z-index: -1; inset: -8%; opacity: .24;
+      background: repeating-conic-gradient(from 20deg at 50% 0%, transparent 0 9deg, hsl(var(--hue) 90% 75%) 10deg 11deg);
+      mask-image: linear-gradient(#000, transparent 64%);
+    }
+    .reason-card[data-scene="orbit"]::before {
+      background: repeating-radial-gradient(circle at 82% 0%, transparent 0 20px, hsl(var(--hue) 90% 75%) 21px 22px);
+    }
+    .reason-card[data-scene="ribbon"]::before {
+      background: repeating-linear-gradient(132deg, transparent 0 18px, hsl(var(--hue) 90% 75%) 19px 20px);
+      mask-image: linear-gradient(120deg, #000, transparent 45%);
+    }
+    .reason-card[data-scene="stars"]::before {
+      background: radial-gradient(circle, hsl(var(--hue) 90% 85%) 0 1px, transparent 2px) 8px 14px / 29px 31px;
+    }
+    .reason-card[data-scene="petals"]::before {
+      background: radial-gradient(ellipse at 24% 25%, hsl(var(--hue) 90% 75%) 0 20%, transparent 21%) 0 0 / 58px 50px;
+    }
+    .reason-motif { color: hsl(var(--hue) 90% 87%); font-size: 31px; line-height: 1; text-shadow: 0 0 26px hsl(var(--hue) 90% 70%); }
+    .reason-card.turn { animation: var(--reveal, reason-turn) .48s ease-out both; }
+    .reason-card.turn .reason-motif { animation: motif-pop .56s cubic-bezier(.12,.65,.35,1) both; }
+    .reason-card.final-note { background: radial-gradient(ellipse at top, #764b41, transparent 72%), #281529; border: 3px double #ffdd98; }
+    .reason-card.final-note::before { opacity: .13; transform: rotate(180deg); }
+    @keyframes motif-pop {
+      from { opacity: 0; transform: scale(.35) rotate(-24deg); }
+      to { opacity: 1; transform: scale(1) rotate(0); }
+    }
+    @keyframes note-fold {
+      from { opacity: .2; transform: perspective(650px) rotateX(-32deg); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes note-slide {
+      from { opacity: .2; transform: translateX(-13px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes note-glow {
+      from { opacity: .35; filter: brightness(1.65); transform: scale(.97); }
+      to { opacity: 1; filter: none; transform: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reason-card.turn, .reason-card.turn .reason-motif { animation: none; }
+    }
+    .gift-date { color: #ffd7b0; margin-bottom: 8px; }
+    .gift-tag {
+      width: fit-content; padding: 5px 12px; border: 1px solid #ffd7b07a;
+      border-radius: 6px; color: #ffe3c9; font-size: .83rem;
+    }
   </style>
 </head>
 <body>
@@ -179,8 +236,9 @@
         <div class="name-reveal" id="name-reveal" hidden>
           <span class="star-mark" aria-hidden="true">✦</span>
           <h2 tabindex="-1" id="shaiba-name">Shaiba</h2>
-          <p>Happy birthday, my love.</p>
-          <button type="button" id="continue">See your wishes <span aria-hidden="true">↓</span></button>
+          <p class="birthday-line">Happy 20th birthday, my love.</p>
+          <p>For your 20th birthday, I wrapped 20 gifts for you, one for every year. Read each note, then open the gift with the matching number. — Shakir</p>
+          <button type="button" id="continue">Start opening your gifts <span aria-hidden="true">↓</span></button>
         </div>
       </div>
       <button type="button" id="skip" hidden>Skip animation</button>
@@ -193,22 +251,25 @@
         <div class="eyebrow">Make a wish</div>
         <h2 id="birthday-title" tabindex="-1">Happy birthday, Shaiba.</h2>
         <p class="wish">I hope your day is full of the things you love, from the first slice of cake to the last laugh of the evening. I’m so happy I get to celebrate you.</p>
+        <section class="reasons" aria-labelledby="reasons-title">
+          <p class="eyebrow gift-date"><time datetime="2027-01-18">January 18</time></p>
+          <h3 id="reasons-title" tabindex="-1">20 Gifts for 20 Years</h3>
+          <div class="stars" id="reason-stars" aria-hidden="true"></div>
+          <div class="reason-card" id="reason-card" role="status" aria-live="polite" aria-atomic="true">
+            <span class="reason-motif" id="reason-motif" aria-hidden="true">✦</span>
+            <p class="count" id="reason-count">0 of 20</p>
+            <h4 id="reason-title">For Shaiba, from Shakir</h4>
+            <p id="reason-text">Open the note first, then find the wrapped gift with the same number.</p>
+            <p class="gift-tag" id="gift-tag" hidden></p>
+          </div>
+          <button type="button" id="next-reason">Reveal gift 1</button>
+        </section>
         <div class="birthday-photos">
           <img src="/api/admin/surprise/cake" alt="A celebration cake" loading="lazy" width="900" height="662">
           <img src="/api/admin/surprise/flowers" alt="Fresh flowers in bloom" loading="lazy" width="900" height="600">
           <img src="/api/admin/surprise/candles" alt="Birthday treats" loading="lazy" width="900" height="821">
         </div>
         <div class="quote"><p class="eyebrow">A birthday wish</p><blockquote>“May this year bring you more of the little things that make you light up.”</blockquote></div>
-        <section class="reasons" aria-labelledby="reasons-title">
-          <h3 id="reasons-title">20 Reasons I’m Glad It’s You</h3>
-          <div class="stars" id="reason-stars" aria-hidden="true"></div>
-          <div class="reason-card" id="reason-card" role="status" aria-live="polite" aria-atomic="true">
-            <p class="count" id="reason-count">0 of 20</p>
-            <h4 id="reason-title">For Shaiba, from Shakir</h4>
-            <p id="reason-text">One little note for every year of you.</p>
-          </div>
-          <button type="button" id="next-reason">Reveal note 1</button>
-        </section>
       </section>
       <div class="anniversary-band">
         <section class="section anniversary" id="anniversary" aria-labelledby="anniversary-title">
@@ -278,8 +339,9 @@
     function reveal() {
       finish();
       story.hidden = false;
-      document.getElementById('birthday-title').focus({ preventScroll: true });
-      story.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth' });
+      const reasonsHeading = document.getElementById('reasons-title');
+      reasonsHeading.focus({ preventScroll: true });
+      reasonsHeading.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'start' });
     }
 
     function celebrate() {
@@ -415,33 +477,42 @@
       celebrate();
     });
 
+    // Replace these sample gifts and their notes together, keeping the order on the gift tags.
     const reasons = [
-      ['Your smile', 'I still catch myself smiling when I see you smile.'],
-      ['Your laugh', 'My favorite part of making a bad joke is hearing you laugh anyway.'],
-      ['Your kindness', 'I notice the small things you do when nobody asks.'],
-      ['The way you care', 'You have a way of making people feel looked after.'],
-      ['Your courage', 'I’m proud of the things you’ve done even when you were nervous.'],
-      ['Your patience', 'Thank you for listening while I take the long way to the point.'],
-      ['Your honesty', 'I love that I always get the real answer from you.'],
-      ['Your playful side', 'Some of my favorite conversations with you make no sense to anyone else.'],
-      ['Your little habits', 'There are things you do without thinking that I’d recognize anywhere.'],
-      ['Your dreams', 'I want to be there when the things you’re working toward finally happen.'],
-      ['Our first conversation', 'I wish I could go back and tell myself how much that conversation would mean to me.'],
-      ['Our inside jokes', 'I love how we can look at each other and start laughing without saying a word.'],
-      ['Our wedding day', 'Of all the people there that day, yours was the face I kept looking for.'],
-      ['Our first year', 'I love how many stories we already have that start with “Do you remember?”'],
-      ['Our ordinary days', 'Even an evening with nothing planned feels like time well spent with you.'],
-      ['What you’ve taught me', 'Being with you has made me pay more attention to the little ways we can make each other’s day better.'],
-      ['The moments I keep', 'Some of my favorite memories are the quiet ones we never thought to take a photo of.'],
-      ['What I admire', 'I hope you give yourself as much credit as I give you. I’m proud of you, Shaiba.'],
-      ['My wish for you', 'I hope twenty brings more time for the things you love and at least one surprise even better than this one.'],
-      ['A letter from Shakir', 'Happy 20th birthday, Shaiba. I’m so glad I get to celebrate this birthday and our first anniversary with you. I love you. Always, Shakir.']
+      ['Photo frame', 'Your smile', 'A frame for one of my favorite smiles. I still catch myself smiling whenever I see yours.'],
+      ['Box of chocolates', 'Your laugh', 'Something sweet for the person who laughs at my jokes even when the punchline needs explaining.'],
+      ['Bouquet', 'Your kindness', 'You notice when someone needs a little kindness. Today, these flowers are for you.'],
+      ['Cozy socks', 'The way you care', 'You’re always checking if I’m comfortable. This time, let me make sure your feet are warm.'],
+      ['Bracelet', 'Your courage', 'Wear this on days you need a little reminder of how proud I am of you.'],
+      ['Scented candle', 'Your patience', 'You give everyone so much of your time. Light this on an evening you want to keep for yourself.'],
+      ['Pocket mirror', 'Your honesty', 'A mirror for the woman who gives me the honest answer, even when all I asked was how my hair looks.'],
+      ['Card game', 'Your playful side', 'For the nights when we say “one more round” and both know we mean at least three.'],
+      ['Hair clip', 'Your little habits', 'For the way you put your hair up when you’re getting ready to tell me a long story.'],
+      ['Journal', 'Your dreams', 'Somewhere to write down all the things you want to do. I hope I get to cheer for every single one.'],
+      ['Bookmark', 'Our first conversation', 'A little marker for all the stories ahead. If I could mark the first page of ours, I’d keep going back to it.'],
+      ['Funny keyring', 'Our inside jokes', 'Keep this on your keys for a little laugh that only the two of us will understand.'],
+      ['Wedding print', 'Our wedding day', 'When I look at this photo, I remember how often I looked across the room just to find you.'],
+      ['Mini album', 'Our first year', 'A few of the moments that already make us say “Do you remember?” There’s room for more.'],
+      ['Mug', 'Our ordinary days', 'For one of those slow mornings when we can stay at the table long after we’ve finished our tea.'],
+      ['Recipe notebook', 'What you’ve taught me', 'Let’s write down the things we learn to make together, including the ones we never try twice.'],
+      ['Photo keepsake box', 'The moments I keep', 'Some moments live in photos, some in ticket stubs, and some just in our heads. This is for the bits we can keep.'],
+      ['Perfume', 'What I admire', 'I hope you wear this on a day you feel proud of yourself. I have plenty of days like that when I think of you.'],
+      ['Birthday cake', 'My wish for you', 'Make a wish before you blow out the candles. I hope twenty gives you more of the things that make you laugh like that.'],
+      ['Handwritten letter', 'A letter from Shakir', 'Happy 20th birthday, Shaiba. Of all the things I wrapped for you, this one took me the longest to get right. Open it slowly. I love you. — Shakir']
     ];
     const reasonCard = document.getElementById('reason-card');
     const reasonButton = document.getElementById('next-reason');
     const reasonCount = document.getElementById('reason-count');
     const reasonTitle = document.getElementById('reason-title');
     const reasonText = document.getElementById('reason-text');
+    const giftTag = document.getElementById('gift-tag');
+    const reasonMotif = document.getElementById('reason-motif');
+    const motifs = [
+      '☀', '❋', '♥', '☾', '⚡', '❧', '◇', '♪', '✿', '✧',
+      '❝', '♫', '∞', '♧', '☕', '✺', '◈', '♕', '✷', '✉'
+    ];
+    const scenes = ['rays', 'orbit', 'ribbon', 'stars', 'petals'];
+    const reveals = ['note-glow', 'note-fold', 'note-slide', 'reason-turn'];
     const starRow = document.getElementById('reason-stars');
     const stars = reasons.map(() => {
       const star = document.createElement('span');
@@ -456,17 +527,26 @@
       if (opened === reasons.length) {
         opened = 0;
         reasonTitle.textContent = 'For Shaiba, from Shakir';
-        reasonText.textContent = 'One little note for every year of you.';
+        reasonText.textContent = 'Open the note first, then find the wrapped gift with the same number.';
+        giftTag.hidden = true;
+        giftTag.textContent = '';
       } else {
-        const [title, message] = reasons[opened];
+        const [gift, title, message] = reasons[opened];
         opened += 1;
         reasonTitle.textContent = title;
         reasonText.textContent = message;
+        giftTag.textContent = `Gift ${opened} · ${gift}`;
+        giftTag.hidden = false;
       }
+      const index = opened - 1;
+      reasonMotif.textContent = motifs[index] ?? '✦';
+      reasonCard.dataset.scene = scenes[Math.max(index, 0) % scenes.length];
+      reasonCard.style.setProperty('--hue', opened ? (index * 137 + 29) % 360 : 308);
+      reasonCard.style.setProperty('--reveal', reveals[Math.max(index, 0) % reveals.length]);
       reasonCount.textContent = `${opened} of ${reasons.length}`;
       stars.forEach((star, index) => star.classList.toggle('lit', index < opened));
       const finished = opened === reasons.length;
-      reasonButton.textContent = finished ? 'Start again' : `Reveal note ${opened + 1}`;
+      reasonButton.textContent = finished ? 'Start again' : `Reveal gift ${opened + 1}`;
       reasonCard.classList.toggle('final-note', finished);
       reasonCard.classList.remove('turn');
       void reasonCard.offsetWidth;
