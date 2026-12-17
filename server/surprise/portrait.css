@@ -36,3 +36,8 @@
     @media (prefers-reduced-motion: reduce) {
       .reveal-portrait img.photo-enter { animation: none; }
     }
+
+    .birthday-voice {
+      margin: 10px 0 0 8px; color: #fff1e9;
+      background: #301840; border-color: #ffbedd65;
+    }

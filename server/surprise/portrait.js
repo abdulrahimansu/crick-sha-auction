@@ -70,6 +70,72 @@
     });
     loadSlideshow();
 
+    if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
+      const speaker = window.speechSynthesis;
+      const voiceButton = document.createElement('button');
+      voiceButton.type = 'button';
+      voiceButton.className = 'birthday-voice';
+      voiceButton.textContent = 'Hear birthday wish';
+      wishes.insertAdjacentElement('afterend', voiceButton);
+      const message = 'Happy twentieth birthday, Shaiba! I hope these photos make you smile as much as you make me smile. Here’s to our first year together and all the memories still ahead of us. With love, Shakir.';
+      let wishStarted = false;
+      let currentWish;
+      let wishPlaying = false;
+
+      function stopBirthdayWish() {
+        if (!currentWish) return;
+        currentWish = undefined;
+        wishPlaying = false;
+        speaker.cancel();
+        voiceButton.textContent = 'Hear birthday wish';
+      }
+
+      function playBirthdayWish() {
+        const wish = new SpeechSynthesisUtterance(message);
+        wish.lang = 'en-IN';
+        wish.rate = 0.91;
+        const voices = speaker.getVoices();
+        const englishVoice = voices.find(voice => voice.lang.toLowerCase() === 'en-in')
+          || voices.find(voice => /^en(?:-|$)/i.test(voice.lang));
+        if (englishVoice) {
+          wish.voice = englishVoice;
+          wish.lang = englishVoice.lang;
+        }
+        currentWish = wish;
+        wish.onstart = () => {
+          if (currentWish !== wish) return;
+          wishPlaying = true;
+          voiceButton.textContent = 'Stop birthday wish';
+        };
+        wish.onend = wish.onerror = () => {
+          if (currentWish !== wish) return;
+          currentWish = undefined;
+          wishPlaying = false;
+          voiceButton.textContent = 'Hear birthday wish';
+        };
+        speaker.speak(wish);
+      }
+
+      voiceButton.addEventListener('click', () => {
+        const wasPlaying = wishPlaying;
+        stopBirthdayWish();
+        if (!wasPlaying) playBirthdayWish();
+      });
+      const wishObserver = new MutationObserver(() => {
+        if (wishStarted || nameReveal.hidden || intro.classList.contains('celebrating') || quizOpened) return;
+        wishStarted = true;
+        playBirthdayWish();
+      });
+      wishObserver.observe(nameReveal, { attributes: true, attributeFilter: ['hidden'] });
+      wishObserver.observe(intro, { attributes: true, attributeFilter: ['class'] });
+      wishes.addEventListener('click', stopBirthdayWish);
+      document.getElementById('replay').addEventListener('click', () => {
+        stopBirthdayWish();
+        wishStarted = false;
+      });
+      window.addEventListener('pagehide', stopBirthdayWish);
+    }
+
     const portraitForm = document.getElementById('portrait-upload');
     if (portraitForm) {
       portraitForm.addEventListener('submit', async event => {
