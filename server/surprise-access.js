@@ -13,8 +13,10 @@ const ACCESS_MS = 12 * 60 * 60 * 1000;
 const photos = new Map([
   ['photo', 'wedding.jpg'], ['vows', 'vows.jpg'], ['cake', 'cake.jpg'],
   ['flowers', 'flowers.jpg'], ['candles', 'candles.jpg'],
-  ['portrait', null]
+  ['portrait', null], ['slideshow', null]
 ]);
+const slideIds = Array.from({ length: 9 }, (_, index) => `portrait-${index + 2}`);
+slideIds.forEach(id => photos.set(id, null));
 
 const DEFAULT_CODE_DIGEST = Buffer.from('0bf15d8a1856cbcb48cb173d0f41794718d57b35be4e375383e16c09831f6120', 'hex');
 const digest = value => scryptSync(value, 'cricksha-surprise-v1', 32);
@@ -75,7 +77,8 @@ function sendPrivate(res, type, content) {
 const PROFILE_ID = 'shaiba-portrait';
 const MAX_PORTRAIT_BYTES = 1024 * 1024;
 
-async function savePortrait(value) {
+async function savePortrait(value, photoId = 'portrait') {
+  if (photoId !== 'portrait' && !slideIds.includes(photoId)) throw new HttpError(400, 'Choose a slideshow photo slot.');
   const match = typeof value === 'string' && /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   if (!match || match[1].length > 4 * Math.ceil(MAX_PORTRAIT_BYTES / 3)) {
     throw new HttpError(400, 'Choose a JPG photo of 1 MB or less.');
@@ -87,13 +90,23 @@ async function savePortrait(value) {
     throw new HttpError(400, 'The photo must be a valid JPG of 1 MB or less.');
   }
   await (await collection('surprise_media')).updateOne(
-    { _id: PROFILE_ID }, { $set: { jpeg: bytes.toString('base64') } }, { upsert: true }
+    { _id: photoId === 'portrait' ? PROFILE_ID : photoId }, { $set: { jpeg: bytes.toString('base64') } }, { upsert: true }
   );
 }
 
 async function serve(res, photoId, shared = false) {
-  if (photoId === 'portrait') {
-    const photo = await (await collection('surprise_media')).findOne({ _id: PROFILE_ID });
+  if (photoId === 'slideshow') {
+    const media = await collection('surprise_media');
+    const entries = await media.find({ _id: { $in: [PROFILE_ID, ...slideIds] } }, { projection: { _id: 1 } }).toArray();
+    const saved = new Set(entries.map(entry => entry._id));
+    const ids = [PROFILE_ID, ...slideIds].filter(id => saved.has(id)).map(id => id === PROFILE_ID ? 'portrait' : id);
+    if (!slideIds.some(id => saved.has(id))) {
+      ids.push('cake', 'flowers', 'photo', 'candles', 'vows');
+    }
+    return sendPrivate(res, 'application/json; charset=utf-8', JSON.stringify(ids));
+  }
+  if (photoId === 'portrait' || slideIds.includes(photoId)) {
+    const photo = await (await collection('surprise_media')).findOne({ _id: photoId === 'portrait' ? PROFILE_ID : photoId });
     if (!photo) throw new HttpError(404, 'The surprise portrait has not been added yet.');
     return sendPrivate(res, 'image/jpeg', Buffer.from(photo.jpeg, 'base64'));
   }

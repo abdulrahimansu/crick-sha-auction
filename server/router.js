@@ -128,7 +128,7 @@ async function adminRoute(req, res, parts, method, query) {
 
   if (first === 'surprise' && id === 'portrait' && method === 'POST' && parts.length === 3) {
     const body = await readBody(req);
-    await surprise.savePortrait(body.photo);
+    await surprise.savePortrait(body.photo, body.photoId);
     return send(res, 200, { saved: true });
   }
 

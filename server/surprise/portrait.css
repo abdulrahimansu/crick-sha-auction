@@ -21,3 +21,18 @@
       .reveal-portrait { width: clamp(130px, 39vw, 190px); }
       .name-reveal .star-mark { display: none; }
     }
+
+    .reveal-portrait { position: relative; }
+    #pause-portraits {
+      position: absolute; bottom: 11px; left: 50%; transform: translateX(-50%);
+      color: #fff; background: #29142fe8; border: 1px solid #ffe0b5;
+      padding: 6px 10px; white-space: nowrap; font-size: 12px;
+    }
+    .reveal-portrait img.photo-enter { animation: photo-enter .42s ease-out; }
+    @keyframes photo-enter {
+      from { opacity: .4; transform: translateX(4px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal-portrait img.photo-enter { animation: none; }
+    }
