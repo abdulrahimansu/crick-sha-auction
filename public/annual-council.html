@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#123c36">
-  <title>Annual Council · Delegate Registration</title>
+  <title>KCF Oman National Committee · Annual Council</title>
   <link rel="stylesheet" href="/css/council.css">
   <script type="module" src="/js/council.js"></script>
 </head>
 <body>
   <main>
     <header class="masthead">
+      <p class="kcf-brand">KCF</p>
+      <p class="committee">Oman National Committee</p>
       <h1>Annual Council</h1>
       <p id="subtitle">Delegate registration</p>
     </header>
@@ -23,7 +25,16 @@
           <label>Sector<input name="sector" maxlength="100" required></label>
           <label>Zone<input name="zone" maxlength="100" required></label>
           <label>Phone<input type="tel" name="phone" autocomplete="tel" maxlength="30" required></label>
-          <label class="wide">Delegate photo<input type="file" name="photo" accept="image/*" required></label>
+          <label class="wide">Delegate photo<input id="delegate-photo" type="file" name="photo" accept="image/*" required></label>
+          <fieldset class="face-crop wide" id="face-crop" hidden>
+            <legend>Crop your photo</legend>
+            <p id="crop-guide">Drag or use the arrow keys to center your face inside the circle. Adjust the zoom for a close-up.</p>
+            <div class="crop-frame">
+              <canvas id="crop-preview" width="360" height="360" tabindex="0" aria-label="Face crop preview" aria-describedby="crop-guide"></canvas>
+              <span class="crop-circle" aria-hidden="true"></span>
+            </div>
+            <label class="crop-zoom">Zoom <input id="crop-zoom" type="range" min="1" max="5" step="0.05" value="1"></label>
+          </fieldset>
         </div>
         <p class="help">Organizers can view your details. Your photo is used on your delegate poster.</p>
         <button type="submit">Register as a delegate</button>

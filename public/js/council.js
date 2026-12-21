@@ -11,31 +11,100 @@ async function request(url, options) {
   return result;
 }
 
-async function photoData(file) {
-  if (!file?.size || file.size > 10 * 1024 * 1024) throw new Error('Choose a photo smaller than 10 MB.');
-  const url = URL.createObjectURL(file);
-  const image = new Image();
-  image.src = url;
-  try {
-    try { await image.decode(); } catch { throw new Error('Choose a JPG or PNG photo your browser can open.'); }
+function setupFaceCrop(status) {
+  const input = $('delegate-photo');
+  const fieldset = $('face-crop');
+  const preview = $('crop-preview');
+  const zoom = $('crop-zoom');
+  let image;
+  let center = { x: 0.5, y: 0.42 };
+  let pointer;
+  let selection = 0;
+
+  function draw(canvas) {
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    const side = Math.min(width, height) / Number(zoom.value);
+    const left = Math.max(0, Math.min(width - side, center.x * width - side / 2));
+    const top = Math.max(0, Math.min(height - side, center.y * height - side / 2));
+    center = { x: (left + side / 2) / width, y: (top + side / 2) / height };
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, left, top, side, side, 0, 0, canvas.width, canvas.height);
+  }
+
+  input.addEventListener('change', async () => {
+    const version = ++selection;
+    const file = input.files[0];
+    image = undefined;
+    fieldset.hidden = true;
+    status.textContent = '';
+    if (!file) return;
+    if (!file.size || file.size > 10 * 1024 * 1024) {
+      status.textContent = 'Choose a photo smaller than 10 MB.';
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const selected = new Image();
+    selected.src = url;
+    try {
+      await selected.decode();
+      if (version !== selection) return;
+      image = selected;
+      center = { x: 0.5, y: 0.42 };
+      zoom.value = '1';
+      fieldset.hidden = false;
+      draw(preview);
+    } catch {
+      if (version === selection) status.textContent = 'Choose a JPG or PNG photo your browser can open.';
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  });
+
+  function pan(dx, dy) {
+    if (!image) return;
+    const bounds = preview.getBoundingClientRect();
+    const side = Math.min(image.naturalWidth, image.naturalHeight) / Number(zoom.value);
+    center.x -= dx * side / (bounds.width * image.naturalWidth);
+    center.y -= dy * side / (bounds.height * image.naturalHeight);
+    draw(preview);
+  }
+
+  zoom.addEventListener('input', () => { if (image) draw(preview); });
+  preview.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    preview.setPointerCapture(event.pointerId);
+  });
+  preview.addEventListener('pointermove', event => {
+    if (pointer?.id !== event.pointerId) return;
+    pan(event.clientX - pointer.x, event.clientY - pointer.y);
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+  });
+  preview.addEventListener('lostpointercapture', () => { pointer = undefined; });
+  preview.addEventListener('keydown', event => {
+    const move = { ArrowLeft: [-9, 0], ArrowRight: [9, 0], ArrowUp: [0, -9], ArrowDown: [0, 9] }[event.key];
+    if (!move || !image) return;
+    event.preventDefault();
+    pan(...move);
+  });
+
+  return () => {
+    if (!image) throw new Error('Choose a photo and check the face crop first.');
     const canvas = document.createElement('canvas');
-    for (const size of [900, 700, 500]) {
-      const scale = Math.min(1, size / Math.max(image.naturalWidth, image.naturalHeight));
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      const context = canvas.getContext('2d');
-      context.fillStyle = 'white';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      for (const quality of [0.86, 0.7, 0.55]) {
+    for (const size of [760, 580, 420]) {
+      canvas.width = canvas.height = size;
+      draw(canvas);
+      for (const quality of [0.87, 0.72, 0.55]) {
         const encoded = canvas.toDataURL('image/jpeg', quality);
         if (encoded.length <= 360000) return encoded;
       }
     }
     throw new Error('This photo could not be made small enough. Choose a different photo.');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  };
 }
 
 function posterText(context, value, x, y, maxWidth, font, color) {
@@ -51,38 +120,80 @@ async function delegatePoster(delegate, source, includePhone = false) {
 
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
-  canvas.height = includePhone ? 1460 : 1370;
+  canvas.height = includePhone ? 1510 : 1370;
+  await document.fonts.load('900 128px "KCF Display"').catch(() => {});
   const ctx = canvas.getContext('2d');
-  const backdrop = ctx.createLinearGradient(0, 0, 1080, canvas.height);
-  backdrop.addColorStop(0, '#112e29');
-  backdrop.addColorStop(1, '#20745d');
-  ctx.fillStyle = backdrop;
+
+  ctx.fillStyle = '#f6f0e1';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#e5c98c';
+  const emerald = ctx.createLinearGradient(0, 0, 1080, 820);
+  emerald.addColorStop(0, '#0a291f');
+  emerald.addColorStop(1, '#185c46');
+  ctx.fillStyle = emerald;
+  ctx.fillRect(0, 0, 1080, 792);
+  ctx.strokeStyle = '#dec281';
   ctx.lineWidth = 2;
-  ctx.strokeRect(37, 37, 1006, canvas.height - 74);
+  ctx.strokeRect(28, 28, 1024, canvas.height - 56);
+
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  for (const center of [0, 1080]) {
+    for (let radius = 100; radius <= 250; radius += 24) {
+      ctx.beginPath();
+      ctx.arc(center, 218, radius, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
   ctx.textAlign = 'center';
-  posterText(ctx, 'Annual Council', 540, 127, 930, '76px Georgia', '#fff6e5');
-  posterText(ctx, 'DELEGATE', 540, 182, 630, '600 26px system-ui', '#efce8d');
-  ctx.fillStyle = '#102b26';
-  ctx.fillRect(230, 217, 620, 640);
-  const scale = Math.min(620 / image.naturalWidth, 640 / image.naturalHeight);
-  const width = image.naturalWidth * scale;
-  const height = image.naturalHeight * scale;
-  ctx.drawImage(image, 540 - width / 2, 217 + (640 - height) / 2, width, height);
-  ctx.strokeStyle = '#e5c98c';
-  ctx.strokeRect(230, 217, 620, 640);
-  posterText(ctx, delegate.name, 540, 969, 900, '650 60px system-ui', '#fff6e5');
-  const facts = [['Unit', delegate.unit], ['Sector', delegate.sector], ['Zone', delegate.zone]];
-  if (includePhone) facts.push(['Phone', delegate.phone]);
-  ctx.textAlign = 'left';
+  posterText(ctx, 'KCF', 540, 170, 760,
+    '900 138px "Cooper Black", "Cooper Std Black", "KCF Display", Georgia, serif', '#ffe3a1');
+  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 227, 880, '650 26px system-ui', '#fcf1cf');
+  posterText(ctx, 'Annual Council', 540, 322, 900, '66px Georgia', '#fff9e9');
+
+  const cx = 540, cy = 619, radius = 232;
+  ctx.fillStyle = '#f6f0e1';
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 17, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.strokeStyle = '#c79c4b';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
+  ctx.clip();
+  const side = Math.min(image.naturalWidth, image.naturalHeight);
+  const sx = (image.naturalWidth - side) / 2;
+  const sy = (image.naturalHeight - side) * 0.32;
+  ctx.drawImage(image, sx, sy, side, side, cx - radius, cy - radius, radius * 2, radius * 2);
+  ctx.restore();
+
+  posterText(ctx, 'DELEGATE', 540, 934, 780, '700 29px system-ui', '#7b5419');
+  posterText(ctx, delegate.name, 540, 1009, 876, '700 61px Georgia', '#10392d');
+  ctx.strokeStyle = '#c79c4b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(136, 1048);
+  ctx.lineTo(944, 1048);
+  ctx.stroke();
+
+  const facts = [['UNIT', delegate.unit], ['SECTOR', delegate.sector], ['ZONE', delegate.zone]];
   facts.forEach(([label, value], index) => {
-    const y = 1050 + index * 86;
-    ctx.fillStyle = '#ddc99f';
-    ctx.fillRect(132, y - 37, 816, 1);
-    posterText(ctx, label, 136, y + 9, 145, '600 26px system-ui', '#efce8d');
-    posterText(ctx, value, 306, y + 9, 626, '500 32px system-ui', '#fff6e5');
+    const x = 248 + index * 292;
+    posterText(ctx, label, x, 1135, 250, '700 23px system-ui', '#7b5419');
+    posterText(ctx, value, x, 1194, 250, '650 32px system-ui', '#10392d');
   });
+  if (includePhone) {
+    posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', '#7b5419');
+    posterText(ctx, delegate.phone, 540, 1346, 760, '650 32px system-ui', '#10392d');
+  }
+  const footer = canvas.height - 81;
+  ctx.fillStyle = '#175443';
+  ctx.fillRect(28, footer, 1024, 53);
+  posterText(ctx, 'KCF OMAN NATIONAL COMMITTEE', 540, footer + 34, 916, '650 18px system-ui', '#fff1cf');
   const result = await canvasBlob(canvas);
   if (!result) throw new Error('The browser could not create the poster.');
   return result;
@@ -103,6 +214,7 @@ function setupRegistration() {
   const form = $('delegate-form');
   const submit = form.querySelector('button');
   const status = $('form-status');
+  const cropPhoto = setupFaceCrop(status);
   const posterStatus = $('poster-status');
   const phoneOption = $('poster-phone');
   let submissionId;
@@ -133,7 +245,7 @@ function setupRegistration() {
     status.textContent = 'Saving registration…';
     try {
       const data = new FormData(form);
-      photo = await photoData(data.get('photo'));
+      photo = cropPhoto();
       delegate = Object.fromEntries(fields.map(field => [field, data.get(field).trim()]));
       submissionId ||= crypto.randomUUID();
       await request('/api/council', {

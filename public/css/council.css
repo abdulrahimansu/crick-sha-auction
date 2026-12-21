@@ -61,3 +61,46 @@ a { color: #16574b; text-underline-offset: 3px; }
   .delegate { grid-template-columns: 58px minmax(0, 1fr); }
   .delegate button { grid-column: 2; justify-self: start; }
 }
+
+@font-face {
+  font-family: "KCF Display";
+  src: url("/fonts/council-fraunces.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+.masthead .kcf-brand {
+  margin: 0;
+  color: #ffe3a1;
+  font: 900 clamp(48px, 11vw, 82px)/1 "Cooper Black", "Cooper Std Black", "KCF Display", Georgia, serif;
+  letter-spacing: -.045em;
+}
+.masthead .committee { margin: 6px 0 24px; color: #fff3d6; font-weight: 650; }
+.face-crop {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #d9ded3;
+  border-radius: 10px;
+}
+.face-crop legend { padding-inline: 6px; font-weight: 700; }
+.face-crop p { color: #415d52; font-size: .9rem; }
+.crop-frame {
+  position: relative;
+  width: min(100%, 300px);
+  margin: 14px auto;
+  border-radius: 10px;
+}
+#crop-preview { display: block; width: 100%; height: auto; border-radius: inherit; cursor: grab; touch-action: none; }
+#crop-preview:active { cursor: grabbing; }
+.crop-circle {
+  position: absolute; inset: 0; border: 2px solid #ffe3a1; border-radius: 50%;
+  pointer-events: none;
+}
+.crop-frame::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: radial-gradient(circle closest-side, transparent 99%, #102d2880 100%);
+  pointer-events: none;
+}
+.fields .crop-zoom { display: flex; align-items: center; gap: 12px; max-width: 300px; margin-inline: auto; }
+.fields .crop-zoom input { margin: 0; padding: 0; accent-color: #16574b; }

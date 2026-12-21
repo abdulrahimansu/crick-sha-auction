@@ -11,7 +11,7 @@ const { handle } = require('./router');
 const root = path.join(__dirname, '..', 'public');
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
+  '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2'
 };
 const pages = { '/': 'index.html', '/register': 'register.html', '/admin': 'admin.html', '/annual-council': 'annual-council.html' };
 
