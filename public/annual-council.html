@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#123c36">
+  <title>Annual Council · Delegate Registration</title>
+  <link rel="stylesheet" href="/css/council.css">
+  <script type="module" src="/js/council.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <h1>Annual Council</h1>
+      <p id="subtitle">Delegate registration</p>
+    </header>
+    <section id="registration" class="panel" hidden>
+      <form id="delegate-form">
+        <div class="fields">
+          <label class="wide">Full name<input name="name" autocomplete="name" maxlength="100" required></label>
+          <label>Unit<input name="unit" maxlength="100" required></label>
+          <label>Sector<input name="sector" maxlength="100" required></label>
+          <label>Zone<input name="zone" maxlength="100" required></label>
+          <label>Phone<input type="tel" name="phone" autocomplete="tel" maxlength="30" required></label>
+          <label class="wide">Delegate photo<input type="file" name="photo" accept="image/*" required></label>
+        </div>
+        <p class="help">Organizers can view your details. Your photo is used on your delegate poster.</p>
+        <button type="submit">Register as a delegate</button>
+        <p id="form-status" role="status"></p>
+      </form>
+    </section>
+    <section id="confirmation" class="panel" hidden>
+      <h2 tabindex="-1" id="confirmed-title">Registration complete</h2>
+      <p id="confirmed-name"></p>
+      <img id="poster-preview" class="poster" alt="Your Annual Council delegate poster" hidden>
+      <div class="actions">
+        <label class="option"><input id="poster-phone" type="checkbox"> Include phone on poster</label>
+        <button type="button" id="download-poster">Download poster</button>
+      </div>
+      <p id="poster-status" role="status"></p>
+    </section>
+    <section id="organizer" class="panel" hidden>
+      <div class="section-header">
+        <h2>Registered delegates</h2>
+        <a href="/admin">Owner Admin</a>
+      </div>
+      <div id="qr-panel" class="qr-panel" hidden>
+        <img src="/images/annual-council-qr.png" alt="Scan to open Annual Council registration" width="130" height="130">
+        <div>
+          <h3>Registration QR code</h3>
+          <p>Delegates can scan this code to register on their phones.</p>
+          <div class="actions"><a href="/annual-council">Open form</a><a href="/images/annual-council-qr.png" download="annual-council-qr.png">Download QR</a></div>
+        </div>
+      </div>
+      <p id="list-status" role="status"></p>
+      <ul id="delegate-list"></ul>
+      <div class="actions" id="pagination" hidden>
+        <button type="button" id="previous-page">Previous page</button>
+        <button type="button" id="next-page">Next page</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

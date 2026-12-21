@@ -106,7 +106,7 @@ function accountRows() {
       ${account.auctions.length ? '' : btn('Delete', 'delete', 'tiny rose', account.id)}
     </div></td></tr>`).join('')}</tbody></table></div>`;
 }
-const topButtons = () => `<a class="btn subtle" href="/api/admin/surprise">Surprise preview</a>${btn(view === 'report' ? 'Customers' : 'Usage report', view === 'report' ? 'customers' : 'report', 'subtle')}${btn('Sample auction', 'demo', 'subtle')}${btn('Back to app', 'app', 'subtle')}${btn('Sign out', 'logout', 'subtle')}`;
+const topButtons = () => `<a class="btn subtle" href="/api/admin/surprise">Surprise preview</a><a class="btn subtle" href="/annual-council?view=delegates">Annual Council</a>${btn(view === 'report' ? 'Customers' : 'Usage report', view === 'report' ? 'customers' : 'report', 'subtle')}${btn('Sample auction', 'demo', 'subtle')}${btn('Back to app', 'app', 'subtle')}${btn('Sign out', 'logout', 'subtle')}`;
 
 function showDashboard() {
   if (view === 'report') { showReport(); return; }

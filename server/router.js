@@ -9,6 +9,7 @@ const path = require('node:path');
 const { config } = require('./db');
 const { HttpError } = require('./errors');
 const surprise = require('./surprise-access');
+const council = require('./council');
 const sessions = require('./sessions');
 const auctions = require('./auctions');
 const accounts = require('./accounts');
@@ -122,9 +123,20 @@ async function adminRoute(req, res, parts, method, query) {
   const isOwner = sessions.read(req)?.role === sessions.OWNER;
   if (first === 'me' && method === 'GET') return send(res, 200, { signedIn: isOwner });
 
-  const known = first === 'audit' || first === 'accounts' || first === 'auctions' || first === 'report' || first === 'surprise';
+  const known = first === 'audit' || first === 'accounts' || first === 'auctions' || first === 'report' || first === 'surprise' || first === 'council';
   if (!known) return send(res, 404, { error: 'Not found.' });
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
+
+  if (first === 'council' && method === 'GET') {
+    if (parts.length === 2) return send(res, 200, await council.list(query.get('after')));
+    if (parts.length === 4 && action === 'photo') {
+      const photo = await council.photo(id);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.end(photo);
+    }
+  }
 
   if (first === 'surprise' && id === 'portrait' && method === 'POST' && parts.length === 3) {
     const body = await readBody(req);
@@ -309,6 +321,13 @@ async function handle(req, res) {
     if (['GET', 'HEAD'].includes(method) && (url.pathname === '/score' || parts[0] === 'score-page')) {
       return await scorePage(res, url.searchParams, method);
     }
+    if (parts[0] === 'council' && parts.length === 1 && method === 'POST') {
+      if (!await sessions.allow(`council|${sessions.clientIp(req)}`, 240, 10 * 60_000)) {
+        return send(res, 429, { error: 'Too many registration attempts. Wait a few minutes and try again.' });
+      }
+      return send(res, 201, await council.register(await readBody(req)));
+    }
+
     if (parts[0] === 'surprise') {
       if (parts.length === 1 && method === 'GET') {
         if (!surprise.enabled()) return send(res, 404, { error: 'This surprise is not available yet.' });
