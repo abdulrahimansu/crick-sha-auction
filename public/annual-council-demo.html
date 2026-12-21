@@ -17,6 +17,7 @@ input,select{min-width:0;width:100%;border-radius:8px;border:1px solid #bacdc2;p
 dialog{border:1px solid var(--line);border-radius:14px;padding:0;color:inherit;max-width:min(90vw,560px);width:100%;background:#fffefa}dialog::backdrop{background:#102e26aa}.dialog-head{padding:14px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}.dialog-body{padding:18px}.pass-qr{width:148px;height:148px;display:block;margin:8px auto;image-rendering:pixelated}.pass{text-align:center;padding:15px;background:#edf4ec;border-radius:10px}.poster-preview{display:block;width:min(100%,285px);margin:0 auto;border-radius:8px}.hide-live{min-height:1.4em}.codefield{font-family:ui-monospace,monospace}.details{color:#49645a;font-size:.9rem;margin:7px 0}
 @media(max-width:740px){.columns{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.hero{align-items:flex-start;flex-direction:column}.event{text-align:left}.panel{padding:14px}.row{align-items:flex-start}.row .tools{justify-content:flex-end}}
 @media(max-width:400px){.shell{padding-inline:13px}.formfields{grid-template-columns:1fr}.brand{gap:8px}.identity{gap:8px}.identity img{width:48px}.identity strong{font-size:.86rem}.row{flex-wrap:wrap}.row .tools{justify-content:flex-start}}
+.reception-panel{max-width:740px}.manual-entry summary,.verify summary{cursor:pointer;font-weight:650}.reception-panel video{margin-top:14px}
 </style>
 <script>//---------------------------------------------------------------------
 //
@@ -12643,17 +12644,26 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   <button class="btn primary">Submit registration</button><p class="feedback" id="register-feedback" role="status"></p>
  </form></section>
  <section id="committee" hidden><div class="panel"><h2>Review registrations</h2><div class="bar"><input id="committee-search" placeholder="Search delegates" aria-label="Search registrations"><select id="committee-filter" aria-label="Registration status"><option value="all">All statuses</option><option>Pending</option><option>Approved</option><option>Rejected</option><option>Cancelled</option></select></div><p class="feedback" id="committee-feedback" role="status"></p><div id="committee-list"></div></div></section>
- <section id="reception" hidden><div class="columns grid">
-  <section class="panel"><h2>QR verification</h2><div class="bar"><label style="flex:1">Reception counter<select id="counter"><option>Counter 1 · Amina</option><option>Counter 2 · Faisal</option></select></label></div>
-   <div class="form-actions"><button class="btn primary" id="camera">Start camera</button><button class="btn" id="upload-qr">Scan QR image</button><input id="qr-file" type="file" accept="image/*" hidden></div>
+ <section id="reception" hidden>
+  <section class="panel reception-panel">
+   <h2>Scan entry pass</h2>
+   <p class="help">Point the camera at the delegate’s QR code.</p>
+   <div class="form-actions">
+    <button class="btn primary" id="camera">Start camera</button>
+    <button class="btn" id="upload-qr">Scan QR image</button>
+    <button class="btn" id="sample-scan">Try sample pass</button>
+    <input id="qr-file" type="file" accept="image/*" hidden>
+   </div>
    <video id="camera-feed" autoplay playsinline muted hidden></video>
-   <form id="scan-form" class="bar"><input name="token" class="codefield" aria-label="Pass QR token" placeholder="Paste a QR token"><button class="btn">Verify</button></form>
-   <div class="bar"><select id="samples" aria-label="Demo QR examples"></select><button class="btn" id="sample-scan">Scan sample</button></div>
    <p class="feedback" id="camera-status" role="status"></p>
    <div id="verification" class="verify" aria-live="polite" hidden></div>
+   <details class="manual-entry spaced">
+    <summary>Find a delegate manually</summary>
+    <label class="spaced">Name, mobile, email, ID or organization<input id="reception-search"></label>
+    <div id="reception-list" class="spaced"></div>
+   </details>
   </section>
-  <section class="panel"><h2>Manual lookup</h2><label>Find a delegate<input id="reception-search" placeholder="Name, phone, email, ID or organization"></label><div id="reception-list" class="spaced"></div></section>
- </div></section>
+ </section>
 </main>
 <dialog id="material-dialog"><div class="dialog-head"><h2 id="material-title"></h2><button class="btn" id="close-dialog">Close</button></div><div class="dialog-body" id="material-body"></div></dialog>
 <script>
@@ -12683,7 +12693,7 @@ const viewText={
  dashboard:['Management','Council dashboard','Review attendance as the reception counters check delegates in.'],
  register:['Delegate','Register for the Council','Submit your details for committee approval.'],
  committee:['Organizing committee','Delegate approvals','Review applications and issue separate posters and entry passes.'],
- reception:['Reception','Smart check-in','Verify an approved delegate’s identity before confirming entry.']
+ reception:['Reception','Delegate check-in','Scan an approved pass to record arrival.']
 };
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(18)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -12756,12 +12766,9 @@ function committee(){
 function reception(){
  const search=$('reception-search').value.trim();
  $('reception-list').innerHTML=search?state.delegates.filter(d=>matching(search,d)).map(d=>'<div class="row">'+person(d)+'<button class="btn" data-verify="'+d.id+'">Verify</button></div>').join('')||'<p class="feedback">No matching delegate. Entry denied.</p>':'<p class="help">Search by any of the supported details.</p>';
- const selected=$('samples').value;
- $('samples').innerHTML=state.delegates.map(d=>'<option value="'+d.id+'">'+escapeHtml(d.name)+' · '+d.status+(d.checkin?' · Arrived':'')+'</option>').join('')+'<option value="invalid">Invalid QR</option>';
- if([...$('samples').options].some(option=>option.value===selected))$('samples').value=selected;
 }
 function render(){dashboard();committee();reception();}
-window.addEventListener('storage',event=>{if(event.key===storageKey){state=read();render();if(verifiedId){const d=state.delegates.find(item=>item.id===verifiedId);if(d)showVerification(d,false)}}});
+window.addEventListener('storage',event=>{if(event.key===storageKey){state=read();render();if(verifiedId){const d=state.delegates.find(item=>item.id===verifiedId);if(d)showVerification(d)}}});
 $('committee-search').oninput=committee;$('committee-filter').onchange=committee;$('reception-search').oninput=reception;
 $('committee-list').onchange=event=>{
  const select=event.target.closest('[data-category]'), row=select?.closest('[data-id]');
@@ -12863,39 +12870,76 @@ async function materials(d,kind){
  }catch{body.textContent='The preview could not be generated.';}
 }
 $('close-dialog').onclick=()=>$('material-dialog').close();
-function showVerification(d,count){
- const panel=$('verification');panel.hidden=false;verifiedId=d?.id;
+function showVerification(d, result = 'current') {
+ const panel=$('verification');
+ panel.hidden=false;
+ verifiedId=d?.id;
  if(!d||d.status!=='Approved'){
-  if(count){state.invalid++;store();dashboard();}
   panel.className='verify red';
   panel.innerHTML='<strong>Access denied</strong><p>'+ (d?'Registration is '+escapeHtml(d.status.toLowerCase())+'.':'The QR code does not match a delegate.')+'</p>';
   return;
  }
- if(count&&d.checkin){state.duplicate++;store();dashboard();}
- panel.className='verify '+(d.checkin?'orange':'green');
- panel.innerHTML=person(d,true)+'<p class="details">'+d.id+' · '+escapeHtml(d.category)+'</p><strong>'+(d.checkin?'Already checked in':'Approved · Verify identity')+'</strong>'+
- (d.checkin?'<p>'+time(d.checkin.at)+' Oman time · '+escapeHtml(d.checkin.staff)+'</p>':'<p>Compare the person with their registration photo before confirming.</p>')+
- '<label class="check spaced"><input id="identity-confirm" type="checkbox"> Identity verified</label><div class="tools">'+
- (d.checkin?'<button class="btn" data-entry="reentry">Record re-entry</button><button class="btn" data-entry="badge"'+(d.badge?' disabled':'')+'>'+(d.badge?'Badge collected':'Mark badge collected')+'</button>':'<button class="btn primary" data-entry="checkin">Confirm check-in</button>')+'</div><p id="verify-note" class="feedback" role="status"></p>';
+ const repeat=Boolean(d.checkin)&&result!=='new';
+ panel.className='verify '+(repeat?'orange':'green');
+ const message=result==='new'?'Checked in':repeat?'Already checked in':'Approved delegate';
+ panel.innerHTML=person(d,true)+'<p class="details">'+d.id+' · '+escapeHtml(d.category)+'</p><strong>'+message+'</strong>'+
+ (d.checkin?'<p>'+time(d.checkin.at)+' Oman time · '+escapeHtml(d.checkin.staff)+'</p>':'<div class="tools"><button class="btn primary" data-entry="checkin">Check in</button></div>')+
+ (d.checkin?'<details class="spaced"><summary>More actions</summary><div class="tools"><button class="btn" data-entry="reentry">Record re-entry</button><button class="btn" data-entry="badge"'+(d.badge?' disabled':'')+'>'+(d.badge?'Badge collected':'Mark badge collected')+'</button></div></details>':'')+
+ '<p id="verify-note" class="feedback" role="status"></p>';
 }
-function scanToken(value){sync();showVerification(state.delegates.find(d=>d.token===value.trim()),true);}
-$('sample-scan').onclick=()=>{sync();const d=state.delegates.find(d=>d.id===$('samples').value);scanToken(d?.token||'invalid');};
-$('scan-form').onsubmit=e=>{e.preventDefault();scanToken(new FormData(e.target).get('token'));};
-$('reception-list').onclick=e=>{const id=e.target.closest('[data-verify]')?.dataset.verify;if(id){sync();showVerification(state.delegates.find(d=>d.id===id),false);}};
-$('verification').onclick=e=>{
- const action=e.target.closest('[data-entry]')?.dataset.entry;if(!action)return;
- if(!$('identity-confirm')?.checked){$('verify-note').textContent='Confirm identity first.';return;}
- sync();const d=state.delegates.find(d=>d.id===verifiedId);
- if(!d||d.status!=='Approved'){showVerification(d,true);return;}
- const staff=$('counter').value;
+
+function checkIn(delegate) {
+ delegate.checkin={at:new Date().toISOString(),staff:'Reception'};
+ record(delegate,'Checked in','Reception');
+ store();render();showVerification(delegate,'new');
+}
+
+function scanToken(value){
+ sync();
+ const delegate=state.delegates.find(d=>d.token===value.trim());
+ if(!delegate||delegate.status!=='Approved'){
+  state.invalid++;
+  store();dashboard();showVerification(delegate);
+  return;
+ }
+ if(delegate.checkin){
+  state.duplicate++;
+  store();dashboard();showVerification(delegate);
+  return;
+ }
+ checkIn(delegate);
+}
+
+$('sample-scan').onclick=()=>{
+ sync();
+ const sample=state.delegates.find(d=>d.id==='KCF-102');
+ if(sample)scanToken(sample.token);
+};
+$('reception-list').onclick=event=>{
+ const id=event.target.closest('[data-verify]')?.dataset.verify;
+ if(id){sync();showVerification(state.delegates.find(d=>d.id===id));}
+};
+$('verification').onclick=event=>{
+ const action=event.target.closest('[data-entry]')?.dataset.entry;
+ if(!action)return;
+ sync();
+ const delegate=state.delegates.find(d=>d.id===verifiedId);
+ if(!delegate||delegate.status!=='Approved'){showVerification(delegate);return;}
  if(action==='checkin'){
-  if(d.checkin){showVerification(d,true);return;}
-  d.checkin={at:new Date().toISOString(),staff};record(d,'Checked in',staff);
- }else if(action==='reentry'&&d.checkin){d.reentries++;record(d,'Re-entry',staff);}
- else if(action==='badge'&&d.checkin&&!d.badge){d.badge=true;record(d,'Badge collected',staff);}
- else return;
- store();render();showVerification(d,false);
- $('verify-note').textContent=action==='checkin'?'Check-in recorded.':action==='badge'?'Badge collection recorded.':'Re-entry recorded.';
+  if(delegate.checkin)showVerification(delegate);
+  else checkIn(delegate);
+  return;
+ }
+ if(!delegate.checkin)return;
+ if(action==='reentry'){
+  delegate.reentries++;
+  record(delegate,'Re-entry','Reception');
+ }else if(action==='badge'&&!delegate.badge){
+  delegate.badge=true;
+  record(delegate,'Badge collected','Reception');
+ }else return;
+ store();render();showVerification(delegate);
+ $('verify-note').textContent=action==='badge'?'Badge collection recorded.':'Re-entry recorded.';
 };
 function stopCamera(){
  cancelAnimationFrame(scannerFrame);cameraStream?.getTracks().forEach(track=>track.stop());cameraStream=undefined;
@@ -12917,10 +12961,20 @@ $('camera').onclick=async()=>{
   if(active!=='reception'){stopCamera();return;}
   const video=$('camera-feed');video.srcObject=cameraStream;video.hidden=false;
   button.textContent='Stop camera';$('camera-status').textContent='';
-  let previous=0;
+  let previous=0, lastToken, clearFrames=0;
   const frame=now=>{
    if(!cameraStream)return;
-   if(video.videoWidth&&now-previous>250){previous=now;const result=scanPixels(video,video.videoWidth,video.videoHeight);if(result){stopCamera();scanToken(result);return;}}
+   if(video.videoWidth&&now-previous>250){
+    previous=now;
+    const result=scanPixels(video,video.videoWidth,video.videoHeight);
+    if(!result){
+     clearFrames++;
+     if(clearFrames>=3)lastToken=undefined;
+    }else{
+     clearFrames=0;
+     if(result!==lastToken){lastToken=result;scanToken(result);}
+    }
+   }
    scannerFrame=requestAnimationFrame(frame);
   };
   scannerFrame=requestAnimationFrame(frame);
