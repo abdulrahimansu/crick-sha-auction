@@ -62,18 +62,10 @@ a { color: #16574b; text-underline-offset: 3px; }
   .delegate button { grid-column: 2; justify-self: start; }
 }
 
-@font-face {
-  font-family: "KCF Display";
-  src: url("/fonts/council-fraunces.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
 .masthead .kcf-brand {
-  margin: 0;
-  color: #ffe3a1;
-  font: 900 clamp(48px, 11vw, 82px)/1 "Cooper Black", "Cooper Std Black", "KCF Display", Georgia, serif;
-  letter-spacing: -.045em;
+  display: block;
+  width: clamp(130px, 30vw, 220px);
+  height: auto;
 }
 .masthead .committee { margin: 6px 0 24px; color: #fff3d6; font-weight: 650; }
 .face-crop {

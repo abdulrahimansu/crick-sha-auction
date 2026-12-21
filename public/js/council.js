@@ -2,6 +2,11 @@ import { canvasBlob } from './poster.js';
 
 const $ = id => document.getElementById(id);
 const fields = ['name', 'unit', 'sector', 'zone', 'phone'];
+const councilEvent = {
+  date: 'Friday, 15 January 2027',
+  time: '1:00 PM',
+  venue: 'Crowne Plaza'
+};
 let posterUrl;
 
 async function request(url, options) {
@@ -120,8 +125,10 @@ async function delegatePoster(delegate, source, includePhone = false) {
 
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
-  canvas.height = includePhone ? 1510 : 1370;
-  await document.fonts.load('900 128px "KCF Display"').catch(() => {});
+  const eventTop = includePhone ? 1390 : 1250;
+  canvas.height = eventTop + 300;
+  const wordmark = $('kcf-wordmark');
+  try { await wordmark.decode(); } catch { throw new Error('The KCF wordmark could not be loaded for the poster.'); }
   const ctx = canvas.getContext('2d');
 
   ctx.fillStyle = '#f6f0e1';
@@ -147,8 +154,9 @@ async function delegatePoster(delegate, source, includePhone = false) {
   ctx.restore();
 
   ctx.textAlign = 'center';
-  posterText(ctx, 'KCF', 540, 170, 760,
-    '900 138px "Cooper Black", "Cooper Std Black", "KCF Display", Georgia, serif', '#ffe3a1');
+  const wordmarkWidth = 330;
+  const wordmarkHeight = wordmarkWidth * wordmark.naturalHeight / wordmark.naturalWidth;
+  ctx.drawImage(wordmark, (canvas.width - wordmarkWidth) / 2, 68, wordmarkWidth, wordmarkHeight);
   posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 227, 880, '650 26px system-ui', '#fcf1cf');
   posterText(ctx, 'Annual Council', 540, 322, 900, '66px Georgia', '#fff9e9');
 
@@ -190,6 +198,15 @@ async function delegatePoster(delegate, source, includePhone = false) {
     posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', '#7b5419');
     posterText(ctx, delegate.phone, 540, 1346, 760, '650 32px system-ui', '#10392d');
   }
+  ctx.fillStyle = '#e8e6d6';
+  ctx.fillRect(110, eventTop, 860, 190);
+  posterText(ctx, 'DATE', 330, eventTop + 36, 370, '700 21px system-ui', '#7b5419');
+  posterText(ctx, councilEvent.date || 'To be confirmed', 330, eventTop + 73, 370, '650 30px system-ui', '#10392d');
+  posterText(ctx, 'TIME', 750, eventTop + 36, 370, '700 21px system-ui', '#7b5419');
+  posterText(ctx, councilEvent.time || 'To be confirmed', 750, eventTop + 73, 370, '650 30px system-ui', '#10392d');
+  posterText(ctx, 'VENUE', 540, eventTop + 125, 760, '700 21px system-ui', '#7b5419');
+  posterText(ctx, councilEvent.venue || 'To be confirmed', 540, eventTop + 163, 760, '650 30px system-ui', '#10392d');
+
   const footer = canvas.height - 81;
   ctx.fillStyle = '#175443';
   ctx.fillRect(28, footer, 1024, 53);
