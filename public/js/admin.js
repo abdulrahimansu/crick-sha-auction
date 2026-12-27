@@ -106,11 +106,12 @@ function accountRows() {
       ${account.auctions.length ? '' : btn('Delete', 'delete', 'tiny rose', account.id)}
     </div></td></tr>`).join('')}</tbody></table></div>`;
 }
-const topButtons = () => `<a class="btn subtle" href="/api/admin/surprise">Surprise preview</a><a class="btn subtle" href="/annual-council?view=delegates">Annual Council</a>${btn(view === 'report' ? 'Customers' : 'Usage report', view === 'report' ? 'customers' : 'report', 'subtle')}${btn('Sample auction', 'demo', 'subtle')}${btn('Back to app', 'app', 'subtle')}${btn('Sign out', 'logout', 'subtle')}`;
+const topButtons = () => `<a class="btn subtle" href="/snackify-admin" id="snackify-menu">Snackify <span id="snackify-unread" aria-live="polite"></span></a><a class="btn subtle" href="/api/admin/surprise">Surprise preview</a><a class="btn subtle" href="/annual-council?view=delegates">Annual Council</a>${btn(view === 'report' ? 'Customers' : 'Usage report', view === 'report' ? 'customers' : 'report', 'subtle')}${btn('Sample auction', 'demo', 'subtle')}${btn('Back to app', 'app', 'subtle')}${btn('Sign out', 'logout', 'subtle')}`;
 
 function showDashboard() {
   if (view === 'report') { showReport(); return; }
   $('top-actions').innerHTML = topButtons();
+  refreshSnackifyBadge();
   content.setAttribute('aria-busy', 'false');
   content.innerHTML = `<div class="heading"><div><h1>Customer accounts</h1><p>Each account has its own limit of auctions, tournaments and matches. Open <strong>Usage report</strong> to see what to charge.</p></div></div>
   <div class="admin-grid">
@@ -173,6 +174,7 @@ function paintReport() {
 
 function showReport() {
   $('top-actions').innerHTML = topButtons();
+  refreshSnackifyBadge();
   content.setAttribute('aria-busy', 'false');
   content.innerHTML = `<div class="heading"><div><h1>Usage report</h1><p>How many auctions, tournaments and matches each customer created. Enter your prices to get the amount to ask for.</p></div></div>
   <div class="stack">
@@ -402,3 +404,17 @@ catch (error) {
   content.setAttribute('aria-busy', 'false');
   content.innerHTML = `<div class="login">${panel('Admin unavailable', `<p class="empty">${esc(error.message)}</p>`)}</div>`;
 }
+
+// A new-order count on the signed-in owner's menu. Failures do not affect existing admin features.
+async function refreshSnackifyBadge() {
+  const badge = $('snackify-unread');
+  if (!badge) return;
+  try {
+    const result = await request('/api/admin/snackify/summary');
+    if (badge.isConnected) {
+      badge.textContent = result.unread ? `(${result.unread} new)` : '';
+      badge.title = result.unread ? `${result.unread} unread Snackify orders` : 'No unread orders';
+    }
+  } catch { /* Snackify may be temporarily unavailable */ }
+}
+setInterval(refreshSnackifyBadge, 30_000);

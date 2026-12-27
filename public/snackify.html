@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5ec">
+  <meta name="description" content="Browse and order Snackify products online.">
+  <meta property="og:title" content="Snackify · Online Shop">
+  <meta property="og:description" content="Shop Face Pack, Menthe Leha and Protein Powder.">
+  <meta property="og:image" content="https://www.cricksha.com/images/snackify/products.jpg">
+  <title>Snackify · Online Shop</title>
+  <link rel="stylesheet" href="/css/snackify.css">
+  <script defer src="/js/snackify.js"></script>
+</head>
+<body>
+<header class="store-header">
+  <div class="header-inner">
+    <a href="/snackify" class="brand" aria-label="Snackify home"><span class="leaf" aria-hidden="true">❧</span> Snackify<span class="brand-dot">.</span></a>
+    <nav aria-label="Shop navigation"><a class="nav-shop" href="#products">Shop products</a><button class="button bag-button" id="cart-button" type="button">My bag <span class="bag-count" id="cart-count">0</span></button></nav>
+  </div>
+</header>
+<main class="store-main">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">SNACKIFY · ONLINE SHOP</p>
+      <h1>Good things<br>for your <em>everyday.</em></h1>
+      <p class="hero-description">Discover our selection of skin care and pantry products, and order your favourites from the comfort of your home.</p>
+      <a href="#products" class="button primary">Explore products <span aria-hidden="true">↗</span></a>
+      <p class="hero-note">Simple online ordering · Pay on confirmation</p>
+    </div>
+    <div class="hero-image" role="img" aria-label="Sample Snackify face pack, Menthe Leha and protein powder packaging"></div>
+  </section>
+  <section class="collection" id="products">
+    <div class="section-heading"><div><p class="eyebrow">THE COLLECTION</p><h2>Pick your favourites.</h2></div><p>Illustrative packaging &amp; sample prices</p></div>
+    <div id="products-grid" class="product-grid" aria-live="polite"><p class="loading">Loading products…</p></div>
+  </section>
+  <section class="order-guide">
+    <div><span class="step-num">01</span><h3>Choose products</h3><p>Add your favourites to your bag.</p></div>
+    <div><span class="step-num">02</span><h3>Submit your order</h3><p>Provide your name, phone and delivery address.</p></div>
+    <div><span class="step-num">03</span><h3>Get confirmation</h3><p>Our team will contact you to arrange delivery and payment.</p></div>
+  </section>
+</main>
+<footer class="store-footer"><div class="brand">❧ Snackify<span class="brand-dot">.</span></div><p>© Snackify · Online store</p></footer>
+<dialog id="cart-dialog" class="cart-dialog" aria-labelledby="cart-title">
+  <div class="cart-head"><div><p class="eyebrow">YOUR BASKET</p><h2 id="cart-title">My bag</h2></div><button class="close-button" id="close-cart" aria-label="Close basket" type="button">×</button></div>
+  <div id="cart-content"></div>
+  <form id="checkout" hidden>
+    <h3>Delivery details</h3>
+    <label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Your full name"></label>
+    <label>Phone / WhatsApp<input name="phone" required maxlength="30" type="tel" autocomplete="tel" placeholder="+968 …"></label>
+    <label>Delivery address<textarea name="address" required maxlength="300" rows="3" autocomplete="street-address" placeholder="Area, street, building and any landmark"></textarea></label>
+    <label>Order note (optional)<textarea name="note" maxlength="300" rows="2" placeholder="Anything you would like us to know"></textarea></label>
+    <div class="payment-note"><strong>Payment on confirmation</strong><p>Delivery fees, availability and payment are confirmed by Snackify. No payment is collected on this site.</p></div>
+    <label class="consent"><input type="checkbox" required> I agree to share my delivery details with Snackify to fulfil this order.</label>
+    <p id="checkout-error" class="error" role="alert" hidden></p>
+    <button type="submit" class="button primary submit-order" id="submit-order">Place order</button>
+  </form>
+  <section id="order-success" hidden><div class="success-mark">✓</div><h2>Order received!</h2><p>Thank you for shopping with Snackify. We will contact you to confirm your order and delivery.</p><p class="receipt-number" id="receipt"></p><p id="receipt-total"></p><button class="button primary" id="continue-shopping" type="button">Continue shopping</button></section>
+</dialog>
+<div id="store-toast" class="store-toast" role="status" aria-live="polite"></div>
+</body>
+</html>

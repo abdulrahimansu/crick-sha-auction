@@ -10,6 +10,7 @@ const { config } = require('./db');
 const { HttpError } = require('./errors');
 const surprise = require('./surprise-access');
 const council = require('./council');
+const snackify = require('./snackify');
 const sessions = require('./sessions');
 const auctions = require('./auctions');
 const accounts = require('./accounts');
@@ -123,9 +124,20 @@ async function adminRoute(req, res, parts, method, query) {
   const isOwner = sessions.read(req)?.role === sessions.OWNER;
   if (first === 'me' && method === 'GET') return send(res, 200, { signedIn: isOwner });
 
-  const known = first === 'audit' || first === 'accounts' || first === 'auctions' || first === 'report' || first === 'surprise' || first === 'council';
+  const known = first === 'audit' || first === 'accounts' || first === 'auctions' || first === 'report' || first === 'surprise' || first === 'council' || first === 'snackify';
   if (!known) return send(res, 404, { error: 'Not found.' });
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
+
+  if (first === 'snackify') {
+    if (id === 'summary' && parts.length === 3 && method === 'GET') return send(res, 200, await snackify.summary());
+    if (id === 'products' && parts.length === 3) {
+      if (method === 'GET') return send(res, 200, await snackify.catalog(true));
+      if (method === 'POST') return send(res, 200, await snackify.saveCatalog(await readBody(req)));
+    }
+    if (id === 'orders' && parts.length === 3 && method === 'GET') return send(res, 200, await snackify.listOrders(query.get('status'), query.get('page')));
+    if (id === 'orders' && action && parts.length === 4 && method === 'PATCH') return send(res, 200, await snackify.updateOrder(action, await readBody(req)));
+    return send(res, 404, { error: 'Not found.' });
+  }
 
   if (first === 'council' && method === 'GET') {
     if (parts.length === 2) return send(res, 200, await council.list(query.get('after')));
@@ -346,6 +358,17 @@ async function handle(req, res) {
       if (parts.length === 2 && method === 'GET' && surprise.photos.has(parts[1])) {
         if (!surprise.hasAccess(req)) return send(res, 401, { error: 'Surprise code required.' });
         return await surprise.serve(res, parts[1]);
+      }
+      return send(res, 404, { error: 'Not found.' });
+    }
+
+    if (parts[0] === 'snackify' && parts.length === 2) {
+      if (parts[1] === 'products' && method === 'GET') return send(res, 200, await snackify.catalog());
+      if (parts[1] === 'orders' && method === 'POST') {
+        if (!await sessions.allow(`snackify|${sessions.clientIp(req)}`, 30, 10 * 60_000)) {
+          return send(res, 429, { error: 'Too many order attempts. Please wait a few minutes.' });
+        }
+        return send(res, 201, await snackify.createOrder(await readBody(req)));
       }
       return send(res, 404, { error: 'Not found.' });
     }

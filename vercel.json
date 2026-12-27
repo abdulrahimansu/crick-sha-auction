@@ -14,6 +14,8 @@
     },
     { "src": "/", "dest": "/public/index.html" },
     { "src": "/annual-council", "dest": "/public/annual-council.html" },
+    { "src": "/snackify", "dest": "/public/snackify.html" },
+    { "src": "/snackify-admin", "dest": "/public/snackify-admin.html" },
     { "src": "/register", "dest": "/public/register.html" },
     { "src": "/admin", "dest": "/public/admin.html" },
     { "src": "/surprise", "dest": "/api/[...path].js" },

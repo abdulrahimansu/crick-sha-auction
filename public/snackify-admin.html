@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#f8f7f0">
+<title>Snackify · Owner dashboard</title><link rel="stylesheet" href="/css/snackify.css"><script defer src="/js/snackify-admin.js"></script></head>
+<body>
+<header class="store-header"><div class="header-inner"><a href="/snackify-admin" class="brand"><span class="leaf">❧</span> Snackify<span class="brand-dot">.</span></a><a class="button" href="/admin">CrickSha owner admin</a></div></header>
+<main class="admin-main">
+<div id="admin-loading" class="loading">Checking owner session…</div>
+<section id="sign-in" class="admin-panel admin-login" hidden><h1>Owner sign-in required</h1><p>Sign in with your existing CrickSha owner account to access Snackify.</p><a class="button primary" href="/admin">Sign in to CrickSha</a></section>
+<section id="dashboard" hidden>
+<div class="admin-heading"><div><p class="eyebrow">SNACKIFY · OWNER DASHBOARD</p><h1>Manage your shop.</h1><p class="muted">New online orders appear here automatically.</p></div><div class="admin-actions"><a class="button" href="/snackify" target="_blank" rel="noopener">Open customer shop ↗</a><button class="button primary" type="button" id="copy-link">Copy customer link</button></div></div>
+<div class="stats"><div class="stat accent"><span>Unread orders</span><strong id="stat-unread">—</strong></div><div class="stat"><span>New orders</span><strong id="stat-new">—</strong></div><div class="stat"><span>In progress</span><strong id="stat-progress">—</strong></div><div class="stat"><span>All orders</span><strong id="stat-total">—</strong></div></div>
+<div class="admin-actions"><button class="button" type="button" id="enable-notifications">Enable browser alerts</button><button class="button" type="button" id="refresh">Refresh</button></div><p class="notification-status" id="notification-status">Order notifications refresh automatically every 15 seconds. Keep this page open for live alerts.</p>
+<p id="admin-error" class="error" role="alert" hidden></p>
+<div class="admin-tabs" aria-label="Snackify management"><button class="button" id="orders-tab" type="button" aria-selected="true">Orders</button><button class="button" id="products-tab" type="button" aria-selected="false">Products &amp; prices</button></div>
+<section id="orders-panel" class="admin-panel"><div class="admin-toolbar"><h2>Customer orders</h2><label>Filter <select id="filter"><option value="">All orders</option><option>Unread</option><option>New</option><option>Confirmed</option><option>Dispatched</option><option>Completed</option><option>Cancelled</option></select></label></div><div id="orders-list" aria-live="polite"><p class="muted">Loading orders…</p></div><div class="pagination"><button class="button" id="previous" disabled>Previous</button><span id="page-label"></span><button class="button" id="next" disabled>Next</button></div></section>
+<section id="products-panel" class="admin-panel" hidden><div class="admin-toolbar"><h2>Products &amp; prices</h2></div><p class="muted">Adjust the demo prices and descriptions, or hide a product from the store. The supplied photography is illustrative.</p><form id="product-form"><div id="product-edit-grid" class="product-edit-grid"></div><p><button class="button primary" type="submit" id="save-products">Save product changes</button></p></form></section>
+</section></main><div id="store-toast" class="store-toast" role="status" aria-live="polite"></div></body></html>
