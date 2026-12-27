@@ -1,7 +1,10 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money=baisa=>'OMR '+(baisa/1000).toFixed(3);
+const inr=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2});
+const money=paise=>inr.format(paise/100);
+// Never reprice historical orders: old orders still show OMR with three decimal places.
+const orderMoney=(order,paise,baisa)=>order.currency==='INR' ? money(paise) : 'OMR '+(baisa/1000).toFixed(3);
 const statuses=['New','Confirmed','Dispatched','Completed','Cancelled'];
 let page=1, activeTab='orders', loading=false, updating=false, unreadBefore=null, timer, toastTimer, products=[];
 async function request(url,options={}) {
@@ -30,7 +33,7 @@ function renderOrders(data) {
     <article class="order-row" data-order="${esc(o._id)}">
       <div><span class="badge ${o.unread?'unread':''}">${o.unread?'Unread order':esc(o.status)}</span><h3>${esc(o.orderNumber)}</h3><p class="muted">${esc(date(o.createdAt))}</p></div>
       <div><h3>${esc(o.customer.name)}</h3><p><a href="tel:${esc(o.customer.phone.replace(/[^+\d]/g,''))}">${esc(o.customer.phone)}</a></p><p>${esc(o.customer.address)}</p>${o.customer.note?`<p class="muted">Note: ${esc(o.customer.note)}</p>`:''}</div>
-      <div><ul class="order-products">${o.items.map(i=>`<li><span>${esc(i.name)} × ${i.quantity}</span><strong>${money(i.lineTotalBaisa)}</strong></li>`).join('')}</ul><p class="order-total">Subtotal: ${money(o.totalBaisa)}</p><p class="muted">Payment &amp; delivery to confirm</p></div>
+      <div><ul class="order-products">${o.items.map(i=>`<li><span>${esc(i.name)} × ${i.quantity}</span><strong>${orderMoney(o,i.lineTotalPaise,i.lineTotalBaisa)}</strong></li>`).join('')}</ul><p class="order-total">Subtotal: ${orderMoney(o,o.totalPaise,o.totalBaisa)}</p><p class="muted">Payment &amp; delivery to confirm</p></div>
       <div><label>Status<select aria-label="Status for ${esc(o.orderNumber)}" data-status>${statuses.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select></label><button class="button primary" type="button" data-save>Save status</button> ${o.unread?'<button class="button" type="button" data-read>Mark read</button>':''}</div>
     </article>`).join(''):'<p class="loading">No matching orders yet.</p>';
   const last=Math.max(1,Math.ceil(data.total/data.pageSize));
@@ -56,7 +59,7 @@ async function loadProducts(){
   try{
     const catalog=await request('/api/admin/snackify/products');products=catalog.products;
     $('product-edit-grid').innerHTML=products.map(p=>`
-      <article class="product-edit"><div class="product-image" data-image="${p.image}"></div><div class="form-card"><h3>${esc(p.name)}</h3><label>Price (OMR)<input type="number" name="price-${esc(p.id)}" min=".001" max="1000" step=".001" required value="${(p.priceBaisa/1000).toFixed(3)}"></label><label>Description<textarea name="description-${esc(p.id)}" maxlength="180" rows="2">${esc(p.description)}</textarea></label><label class="consent"><input type="checkbox" name="active-${esc(p.id)}" ${p.active?'checked':''}> Available for ordering</label></div></article>`).join('');
+      <article class="product-edit"><div class="product-image" data-image="${p.image}"></div><div class="form-card"><h3>${esc(p.name)}</h3><label>Price (₹)<input type="number" name="price-${esc(p.id)}" min=".01" max="100000" step=".01" required value="${(p.pricePaise/100).toFixed(2)}"></label><label>Description<textarea name="description-${esc(p.id)}" maxlength="180" rows="2">${esc(p.description)}</textarea></label><label class="consent"><input type="checkbox" name="active-${esc(p.id)}" ${p.active?'checked':''}> Available for ordering</label></div></article>`).join('');
   }catch(e){error(e);}
 }
 $('orders-list').addEventListener('change',e=>{if(e.target.matches('[data-status]'))e.target.dataset.dirty='1';});
@@ -75,7 +78,7 @@ $('copy-link').onclick=async()=>{const link=location.origin+'/snackify';try{awai
 $('product-form').addEventListener('submit',async e=>{
   e.preventDefault();if(updating || !products.length)return;
   const data=new FormData(e.target);
-  const body={products:products.map(p=>({id:p.id,priceBaisa:Math.round(Number(data.get('price-'+p.id))*1000),description:data.get('description-'+p.id),active:data.has('active-'+p.id)}))};
+  const body={currency:'INR',products:products.map(p=>({id:p.id,pricePaise:Math.round(Number(data.get('price-'+p.id))*100),description:data.get('description-'+p.id),active:data.has('active-'+p.id)}))};
   updating=true;$('save-products').disabled=true;
   try{await request('/api/admin/snackify/products',{method:'POST',body:JSON.stringify(body)});notify('Product changes saved.');await loadProducts();}
   catch(e){error(e);}finally{updating=false;$('save-products').disabled=false;}

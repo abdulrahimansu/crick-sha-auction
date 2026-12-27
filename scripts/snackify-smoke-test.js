@@ -44,14 +44,15 @@ async function main(){
   const origin='http://127.0.0.1:'+server.address().port;
   if(process.env.PREVIEW_PORT){console.log(JSON.stringify({origin,ownerCookie}));return;}
   const request=async(url,method='GET',body,cookie)=>{const res=await fetch(origin+url,{method,headers:{...(cookie?{cookie}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});return [res.status,await res.json()];};
-  const [catalogStatus,catalog]=await request('/api/snackify/products');assert.equal(catalogStatus,200);assert.equal(catalog.products.length,3);
-  assert.equal(catalog.products[0].priceBaisa,2500);
+  const [catalogStatus,catalog]=await request('/api/snackify/products');assert.equal(catalogStatus,200);assert.equal(catalog.products.length,3);assert.equal(catalog.currency,'INR');
+  assert.equal(catalog.products[0].pricePaise,25000);
   assert.equal((await request('/api/admin/snackify/orders'))[0],401);
   assert.equal((await request('/api/admin/snackify/orders','GET',undefined,customerCookie))[0],401);
-  const order={requestId:crypto.randomUUID(),name:'Test Customer',phone:'+968 90000000',address:'Test delivery address',note:'Test only',items:[{id:'face-pack',quantity:2,priceBaisa:2500},{id:'protein-powder',quantity:1,priceBaisa:5500}]};
-  const tampered=replicate(order);tampered.requestId=crypto.randomUUID();tampered.items[0].priceBaisa=1;
+  const order={currency:'INR',requestId:crypto.randomUUID(),name:'Test Customer',phone:'+91 9000000000',address:'Test delivery address',note:'Test only',items:[{id:'face-pack',quantity:2,pricePaise:25000},{id:'protein-powder',quantity:1,pricePaise:55000}]};
+  assert.equal((await request('/api/snackify/orders','POST',{...order,currency:'OMR'}))[0],409);
+  const tampered=replicate(order);tampered.requestId=crypto.randomUUID();tampered.items[0].pricePaise=1;
   assert.equal((await request('/api/snackify/orders','POST',tampered))[0],409);
-  const [created,result]=await request('/api/snackify/orders','POST',order);assert.equal(created,201);assert.equal(result.totalBaisa,10500);assert.match(result.orderNumber,/^SNK-/);
+  const [created,result]=await request('/api/snackify/orders','POST',order);assert.equal(created,201);assert.equal(result.totalPaise,105000);assert.equal(result.currency,'INR');assert.match(result.orderNumber,/^SNK-/);
   const [repeated,repeat]=await request('/api/snackify/orders','POST',order);assert.equal(repeated,201);assert.equal(repeat.orderNumber,result.orderNumber);
   const changed=replicate(order);changed.name='Different Customer';assert.equal((await request('/api/snackify/orders','POST',changed))[0],409);
   const [listStatus,list]=await request('/api/admin/snackify/orders','GET',undefined,ownerCookie);assert.equal(listStatus,200);assert.equal(list.total,1);assert.equal(list.orders[0].customer.name,'Test Customer');assert.equal(list.orders[0].fingerprint,undefined);
@@ -59,12 +60,23 @@ async function main(){
   assert.equal((await request('/api/admin/snackify/orders/'+order.requestId,'PATCH',{status:'Confirmed'},customerCookie))[0],401);
   assert.equal((await request('/api/admin/snackify/orders/'+order.requestId,'PATCH',{status:'Confirmed'},ownerCookie))[0],200);
   [,summary]=await request('/api/admin/snackify/summary','GET',undefined,ownerCookie);assert.equal(summary.unread,0);assert.equal(summary.counts.Confirmed,1);
+  // Historical OMR data must remain unchanged when the catalog switches to INR.
+  const legacyId=crypto.randomUUID();
+  await (await collection('snackify_orders')).insertOne({_id:legacyId,orderNumber:'SNK-LEGACY',currency:'OMR',totalBaisa:2500,items:[{id:'face-pack',name:'Face Pack',quantity:1,priceBaisa:2500,lineTotalBaisa:2500}],customer:{name:'Legacy order',phone:'90000000',address:'Test'},status:'Completed',unread:false,createdAt:new Date(),updatedAt:new Date()});
+  const [,legacyList]=await request('/api/admin/snackify/orders','GET',undefined,ownerCookie);
+  assert.equal(legacyList.orders.find(o=>o._id===legacyId).totalBaisa,2500);
+  assert.equal(legacyList.orders.find(o=>o._id===legacyId).currency,'OMR');
+  await (await collection('snackify_settings')).updateOne({_id:'catalog'},{$set:{products:[{id:'face-pack',priceBaisa:9999,description:'Saved description',active:true},{id:'menthe-leha',priceBaisa:3500,active:false}]}},{upsert:true});
+  const [,legacyCatalog]=await request('/api/admin/snackify/products','GET',undefined,ownerCookie);
+  assert.equal(legacyCatalog.products[0].pricePaise,25000);
+  assert.equal(legacyCatalog.products[0].description,'Saved description');
+  assert.equal(legacyCatalog.products[1].active,false);
   const [prodStatus,prod]=await request('/api/admin/snackify/products','GET',undefined,ownerCookie);assert.equal(prodStatus,200);
-  prod.products[0].priceBaisa=2900;prod.products[1].active=false;
+  prod.products[0].pricePaise=29000;prod.products[1].active=false;
   assert.equal((await request('/api/admin/snackify/products','POST',prod,ownerCookie))[0],200);
-  const [,changedCatalog]=await request('/api/snackify/products');assert.equal(changedCatalog.products.length,2);assert.equal(changedCatalog.products[0].priceBaisa,2900);
+  const [,changedCatalog]=await request('/api/snackify/products');assert.equal(changedCatalog.products.length,2);assert.equal(changedCatalog.products[0].pricePaise,29000);
   assert.equal((await request('/api/snackify/orders','POST',{...order,requestId:crypto.randomUUID()}))[0],409);
   for(const page of ['/snackify','/snackify-admin','/js/snackify.js','/css/snackify.css','/images/snackify/products.jpg'])assert.equal((await fetch(origin+page)).status,200);
-  console.log('PASS: catalog, checkout, server-side pricing, duplicate protection, owner security, unread notifications, status updates, catalog editing and assets.');
+  console.log('PASS: catalog, checkout, server-side pricing, duplicate protection, owner security, unread notifications, status updates, INR catalog editing, historical OMR order preservation and assets.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{if(!process.env.PREVIEW_PORT)server.close();});

@@ -1,7 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money = baisa => (baisa / 1000).toFixed(3);
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const money = paise => inr.format(paise / 100);
 const bag = new Map();
 let products = [], toastTimer, submitting = false, requestId = null, lastPayload = '';
 try {
@@ -13,7 +14,7 @@ const dialog = $('cart-dialog');
 const form = $('checkout');
 const product = id => products.find(p => p.id === id);
 const entries = () => [...bag].map(([id, quantity]) => ({ product: product(id), quantity })).filter(x => x.product);
-const total = () => entries().reduce((sum,x) => sum + x.quantity * x.product.priceBaisa, 0);
+const total = () => entries().reduce((sum,x) => sum + x.quantity * x.product.pricePaise, 0);
 
 async function request(url, options = {}) {
   const res = await fetch(url, { cache:'no-store', ...options, headers:{Accept:'application/json', ...(options.body ? {'Content-Type':'application/json'} : {})} });
@@ -32,6 +33,7 @@ function updateCount() {
 async function loadProducts() {
   try {
     const catalog = await request('/api/snackify/products');
+    if (catalog.currency !== 'INR') throw new Error('The shop prices have changed. Please reload the page.');
     products = catalog.products || [];
     for (const id of bag.keys()) if (!product(id)) bag.delete(id);
     updateCount(); renderProducts(); if(dialog.open && $('order-success').hidden) renderCart();
@@ -46,7 +48,7 @@ function renderProducts() {
       <div role="img" aria-label="Illustrative ${esc(p.name)} packaging" class="product-image" data-image="${Number(p.image)}"></div>
       <div class="product-body"><p class="product-category">${esc(p.category)}</p>
         <h3 class="product-name">${esc(p.name)}</h3><p class="product-description">${esc(p.description)}</p>
-        <div class="product-bottom"><span class="price"><small>OMR</small> ${money(p.priceBaisa)}</span>
+        <div class="product-bottom"><span class="price">${money(p.pricePaise)}</span>
           <button class="button primary" type="button" data-add="${esc(p.id)}">Add to bag <span aria-hidden="true">+</span></button></div>
       </div>
     </article>`).join('') : '<p class="loading">No products are currently available. Please check back later.</p>';
@@ -65,9 +67,9 @@ function renderCart() {
   $('checkout-error').hidden = true;
   $('cart-content').innerHTML = list.length ? list.map(({product:p,quantity:q}) => `
   <div class="cart-item"><div class="product-image cart-thumb" data-image="${Number(p.image)}"></div>
-    <div class="cart-item-details"><strong>${esc(p.name)}</strong><small>OMR ${money(p.priceBaisa*q)}</small></div>
+    <div class="cart-item-details"><strong>${esc(p.name)}</strong><small>${money(p.pricePaise*q)}</small></div>
     <div class="qty"><button type="button" aria-label="Remove one ${esc(p.name)}" data-change="${esc(p.id)}" data-delta="-1">−</button><span>${q}</span><button type="button" aria-label="Add one ${esc(p.name)}" data-change="${esc(p.id)}" data-delta="1">+</button></div></div>`).join('') +
-    `<div class="cart-total"><span>Items subtotal</span><strong>OMR ${money(total())}</strong></div>`
+    `<div class="cart-total"><span>Items subtotal</span><strong>${money(total())}</strong></div>`
     : '<div class="cart-empty"><h3>Your bag is empty</h3><p>Choose a product to get started.</p><button type="button" id="browse" class="button">Browse products</button></div>';
   if ($('browse')) $('browse').onclick = () => {dialog.close(); location.hash = 'products';};
 }
@@ -87,7 +89,7 @@ function uuid() {
 form.addEventListener('submit',async event=>{
   event.preventDefault(); if(submitting || !entries().length) return;
   const info = Object.fromEntries(new FormData(form));
-  const payload = {name:info.name,phone:info.phone,address:info.address,note:info.note,items:entries().map(({product:p,quantity})=>({id:p.id,quantity,priceBaisa:p.priceBaisa})).sort((a,b)=>a.id.localeCompare(b.id))};
+  const payload = {currency:'INR',name:info.name,phone:info.phone,address:info.address,note:info.note,items:entries().map(({product:p,quantity})=>({id:p.id,quantity,pricePaise:p.pricePaise})).sort((a,b)=>a.id.localeCompare(b.id))};
   const key = JSON.stringify(payload); if(key!==lastPayload || !requestId){requestId=uuid();lastPayload=key;}
   submitting=true; $('submit-order').disabled=true; $('submit-order').textContent='Submitting…'; $('checkout-error').hidden=true;
   for(const field of [...form.elements]) field.disabled=true;
@@ -95,7 +97,7 @@ form.addEventListener('submit',async event=>{
   try {
     const result=await request('/api/snackify/orders',{method:'POST',body:JSON.stringify({...payload,requestId})});
     bag.clear(); updateCount(); form.reset(); form.hidden=true; $('cart-content').innerHTML='';
-    $('receipt').textContent=result.orderNumber; $('receipt-total').textContent='Items subtotal: OMR '+money(result.totalBaisa);
+    $('receipt').textContent=result.orderNumber; $('receipt-total').textContent='Items subtotal: '+money(result.totalPaise);
     $('order-success').hidden=false; requestId=null; lastPayload='';
   } catch(e) {
     if(e.status===409) await loadProducts();
