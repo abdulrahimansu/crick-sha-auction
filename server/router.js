@@ -10,6 +10,7 @@ const { config } = require('./db');
 const { HttpError } = require('./errors');
 const surprise = require('./surprise-access');
 const council = require('./council');
+const councilReception = require('./council-reception');
 const snackify = require('./snackify');
 const snackifyStaff = require('./snackify-staff');
 const sessions = require('./sessions');
@@ -141,6 +142,16 @@ async function adminRoute(req, res, parts, method, query) {
     return snackifyManagement(req,res,parts.slice(2),method,query,true,'owner');
   }
 
+  if(first==='council' && id==='reception-access' && parts.length===3){
+    snackifyMutation(req,method);
+    if(method==='GET')return send(res,200,await councilReception.configured());
+    if(method==='POST')return send(res,201,await councilReception.generateCode());
+    if(method==='DELETE')return send(res,200,await councilReception.revoke());
+  }
+  if(first==='council' && action==='entry-pass' && parts.length===4 && method==='POST'){
+    snackifyMutation(req,method);
+    return send(res,200,await council.ensureEntryPass(id));
+  }
   if (first === 'council' && method === 'GET') {
     if (parts.length === 2) return send(res, 200, await council.list(query.get('after')));
     if (parts.length === 4 && action === 'photo') {
@@ -373,6 +384,20 @@ async function handle(req, res) {
 
     if (['GET', 'HEAD'].includes(method) && (url.pathname === '/score' || parts[0] === 'score-page')) {
       return await scorePage(res, url.searchParams, method);
+    }
+    if(parts[0]==='council' && parts[1]==='totals' && parts.length===2 && method==='GET')
+      return send(res,200,await council.totals());
+    if(parts[0]==='council' && parts[1]==='reception' && parts.length===3){
+      snackifyMutation(req,method);
+      if(parts[2]==='me' && method==='GET')return send(res,200,{signedIn:await councilReception.authorized(req),owner:councilReception.owner(req)});
+      if(parts[2]==='login' && method==='POST')return send(res,200,await councilReception.login(req,res,await readBody(req)));
+      if(parts[2]==='logout' && method==='POST')return send(res,200,councilReception.logout(req,res));
+      if(parts[2]==='check-in' && method==='POST'){
+        if(!await councilReception.authorized(req))return send(res,401,{error:'Reception sign-in required.'});
+        const body=await readBody(req);
+        return send(res,200,await council.checkIn(body?.token));
+      }
+      return send(res,404,{error:'Not found.'});
     }
     if (parts[0] === 'council' && parts.length === 1 && method === 'POST') {
       if (!await sessions.allow(`council|${sessions.clientIp(req)}`, 240, 10 * 60_000)) {

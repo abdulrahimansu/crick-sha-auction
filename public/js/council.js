@@ -11,8 +11,8 @@ let posterUrl;
 
 async function request(url, options) {
   const response = await fetch(url, { cache: 'no-store', ...options });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'The request could not be completed.');
+  const result = await response.json().catch(()=>({}));
+  if (!response.ok) { const error=new Error(result.error || 'The request could not be completed.');error.status=response.status;throw error; }
   return result;
 }
 
@@ -112,6 +112,27 @@ function setupFaceCrop(status) {
   };
 }
 
+let qrPromise;
+function loadQr() {
+  if(window.qrcode&&window.jsQR)return Promise.resolve();
+  if(!qrPromise)qrPromise=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='/js/council-qr.js?v=entry-1';
+    script.onload=()=>{if(window.qrcode&&window.jsQR)resolve();else reject(new Error('QR tools failed to load. Refresh to retry.'));};
+    script.onerror=()=>reject(new Error('QR tools failed to load. Refresh to retry.'));
+    document.head.append(script);
+  }).catch(error=>{qrPromise=undefined;throw error;});
+  return qrPromise;
+}
+function drawEntryQr(ctx,token,x,y,size) {
+  if(!token)throw new Error('Entry QR unavailable. Please retry or ask the organizer to download your poster.');
+  const qr=window.qrcode(0,'M');
+  qr.addData('KCF-ENTRY:'+token);qr.make();
+  const count=qr.getModuleCount(),cell=Math.floor(size/(count+8)),side=cell*(count+8),pad=Math.floor((size-side)/2);
+  ctx.fillStyle='#ffffff';ctx.fillRect(x,y,size,size);
+  ctx.fillStyle='#101a14';
+  for(let row=0;row<count;row++)for(let col=0;col<count;col++)if(qr.isDark(row,col))ctx.fillRect(x+pad+(col+4)*cell,y+pad+(row+4)*cell,cell,cell);
+}
 function posterText(context, value, x, y, maxWidth, font, color) {
   context.font = font;
   context.fillStyle = color;
@@ -126,7 +147,7 @@ async function delegatePoster(delegate, source, includePhone = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   const eventTop = includePhone ? 1390 : 1250;
-  canvas.height = eventTop + 300;
+  canvas.height = eventTop + 465;
   const wordmark = $('kcf-wordmark');
   try { await wordmark.decode(); } catch { throw new Error('The KCF wordmark could not be loaded for the poster.'); }
   const ctx = canvas.getContext('2d');
@@ -199,13 +220,16 @@ async function delegatePoster(delegate, source, includePhone = false) {
     posterText(ctx, delegate.phone, 540, 1346, 760, '650 32px system-ui', '#10392d');
   }
   ctx.fillStyle = '#e8e6d6';
-  ctx.fillRect(110, eventTop, 860, 190);
-  posterText(ctx, 'DATE', 330, eventTop + 36, 370, '700 21px system-ui', '#7b5419');
-  posterText(ctx, councilEvent.date || 'To be confirmed', 330, eventTop + 73, 370, '650 30px system-ui', '#10392d');
-  posterText(ctx, 'TIME', 750, eventTop + 36, 370, '700 21px system-ui', '#7b5419');
-  posterText(ctx, councilEvent.time || 'To be confirmed', 750, eventTop + 73, 370, '650 30px system-ui', '#10392d');
-  posterText(ctx, 'VENUE', 540, eventTop + 125, 760, '700 21px system-ui', '#7b5419');
-  posterText(ctx, councilEvent.venue || 'To be confirmed', 540, eventTop + 163, 760, '650 30px system-ui', '#10392d');
+  ctx.fillRect(110, eventTop, 860, 360);
+  posterText(ctx, 'DATE', 370, eventTop + 48, 420, '700 21px system-ui', '#7b5419');
+  posterText(ctx, councilEvent.date || 'To be confirmed', 370, eventTop + 87, 420, '650 32px system-ui', '#10392d');
+  posterText(ctx, 'TIME', 370, eventTop + 139, 420, '700 21px system-ui', '#7b5419');
+  posterText(ctx, councilEvent.time || 'To be confirmed', 370, eventTop + 178, 420, '650 32px system-ui', '#10392d');
+  posterText(ctx, 'VENUE', 370, eventTop + 230, 420, '700 21px system-ui', '#7b5419');
+  posterText(ctx, councilEvent.venue || 'To be confirmed', 370, eventTop + 269, 420, '650 32px system-ui', '#10392d');
+  await loadQr();
+  drawEntryQr(ctx,delegate.entryToken,638,eventTop+18,308);
+  posterText(ctx,'SCAN AT RECEPTION',792,eventTop+350,310,'750 18px system-ui','#10392d');
 
   const footer = canvas.height - 81;
   ctx.fillStyle = '#175443';
@@ -238,6 +262,8 @@ function setupRegistration() {
   let delegate;
   let photo;
   let previewVersion = 0;
+  // Load QR tools in the background to reduce poster generation time.
+  void loadQr().catch(()=>{});
 
   async function showPreview() {
     const version = ++previewVersion;
@@ -265,11 +291,12 @@ function setupRegistration() {
       photo = cropPhoto();
       delegate = Object.fromEntries(fields.map(field => [field, data.get(field).trim()]));
       submissionId ||= crypto.randomUUID();
-      await request('/api/council', {
+      const saved=await request('/api/council', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...delegate, photo, id: submissionId })
       });
+      delegate.entryToken=saved.entryToken;
       $('registration').hidden = true;
       $('confirmation').hidden = false;
       $('confirmed-name').textContent = delegate.name;
@@ -320,6 +347,7 @@ function delegateRow(delegate, status) {
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
+      if(!delegate.entryToken)Object.assign(delegate,await request('/api/admin/council/'+encodeURIComponent(delegate._id)+'/entry-pass',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}));
       download(await delegatePoster(delegate, source), delegate);
       status.textContent = '';
     } catch (error) {
@@ -328,6 +356,10 @@ function delegateRow(delegate, status) {
       button.disabled = false;
     }
   });
+  const attendance=document.createElement('p');
+  attendance.style.fontWeight='700';attendance.style.color=delegate.checkedInAt?'#16574b':'#7b5419';
+  attendance.textContent=delegate.checkedInAt?'Participated · '+omanTime(delegate.checkedInAt):'Registered · Yet to arrive';
+  details.append(attendance);
   row.append(picture, details, button);
   return row;
 }
@@ -341,17 +373,21 @@ async function setupOrganizer() {
   const next = $('next-page');
   const history = [''];
   let nextCursor;
+  let lastList;
+  let loading=false;
 
   async function load(cursor) {
     const query = new URLSearchParams();
     if (cursor) query.set('after', cursor);
     const { items, next: after } = await request(`/api/admin/council?${query}`);
-    list.replaceChildren(...items.map(delegate => delegateRow(delegate, status)));
+    const signature=JSON.stringify(items);
+    if(signature!==lastList){list.replaceChildren(...items.map(delegate => delegateRow(delegate, status)));lastList=signature;}
     nextCursor = after;
     status.textContent = items.length ? '' : 'No delegates registered yet.';
   }
 
   async function changePage(direction) {
+    if(loading)return;loading=true;
     previous.disabled = next.disabled = true;
     try {
       const cursor = direction === 'next' ? nextCursor : history.at(-2);
@@ -361,6 +397,7 @@ async function setupOrganizer() {
     } catch (error) {
       status.textContent = error.message;
     } finally {
+      loading=false;
       previous.disabled = history.length < 2;
       next.disabled = !nextCursor;
     }
@@ -375,10 +412,155 @@ async function setupOrganizer() {
     next.disabled = !nextCursor;
     previous.addEventListener('click', () => changePage('previous'));
     next.addEventListener('click', () => changePage('next'));
+    void setupReceptionAccess();
+    setInterval(async()=>{if(document.hidden||loading)return;loading=true;try{await load(history.at(-1));next.disabled=!nextCursor;}catch(error){status.textContent=error.message;}finally{loading=false;}},5000);
   } catch (error) {
     status.textContent = error.message;
   }
 }
 
-if (new URLSearchParams(location.search).get('view') === 'delegates') setupOrganizer();
+const view=new URLSearchParams(location.search).get('view');
+if(view==='delegates')setupOrganizer();
+else if(view==='reception')setupReceptionPage();
+else if(view==='dashboard')setupAttendanceScreen();
 else setupRegistration();
+
+
+function omanTime(value){return new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Muscat'}).format(new Date(value));}
+async function setupReceptionAccess() {
+  const panel=$('access-panel'),status=$('access-status'),generate=$('generate-access'),revoke=$('revoke-access');
+  let configured=false;
+  function update(value){configured=value;generate.textContent=value?'Reset access code':'Generate access code';revoke.hidden=!value;}
+  async function copy(value){try{await navigator.clipboard.writeText(value);status.textContent='Access code copied.';}catch{status.textContent='Copy the displayed code manually.';}}
+  try{
+    update((await request('/api/admin/council/reception-access')).configured);panel.hidden=false;
+    generate.onclick=async()=>{
+      if(configured&&!confirm('Reset the reception access code and sign out existing reception devices?'))return;
+      generate.disabled=true;revoke.disabled=true;
+      try{
+        const result=await request('/api/admin/council/reception-access',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+        $('access-code').textContent=result.code;$('access-code-panel').hidden=false;update(true);status.textContent='Access code generated.';
+      }catch(error){status.textContent=error.message;}finally{generate.disabled=false;revoke.disabled=false;}
+    };
+    revoke.onclick=async()=>{
+      if(!confirm('Revoke reception access and sign out all reception devices?'))return;generate.disabled=true;revoke.disabled=true;
+      try{await request('/api/admin/council/reception-access',{method:'DELETE'});$('access-code').textContent='';$('access-code-panel').hidden=true;update(false);status.textContent='Reception access revoked.';}catch(error){status.textContent=error.message;}finally{generate.disabled=false;revoke.disabled=false;}
+    };
+    $('copy-access-code').onclick=()=>copy($('access-code').textContent);
+  }catch(error){status.textContent=error.message;}
+}
+
+async function setupReceptionPage(){
+  document.body.classList.add('reception-view');$('subtitle').textContent='Reception scanner';$('reception').hidden=false;
+  const login=$('reception-login'),scanner=$('scanner'),loading=$('reception-loading'),video=$('reception-video'),camera=$('reception-camera'),status=$('reception-status');
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+  let stream,frame,busy=false,detector,lastToken,absentSince=0,previousFrame=0,scanGeneration=0;
+  const api='/api/council/reception';
+  function show(kind,title,name='',info=''){
+    $('scan-result').className='scan-result '+kind;$('scan-icon').textContent=({approved:'✓',already_in:'!',denied:'×',checking:'…',error:'!',ready:'QR'})[kind]||'QR';
+    $('scan-title').textContent=title;$('scan-name').textContent=name;$('scan-info').textContent=info;
+  }
+  function stop(){
+    scanGeneration++;cancelAnimationFrame(frame);stream?.getTracks().forEach(t=>t.stop());stream=undefined;video.srcObject=null;$('camera-wrap').hidden=true;camera.textContent='Start camera';
+  }
+  async function decode(source,width,height,limit=850){
+    if(!width||!height)return '';
+    if(detector){try{const found=await detector.detect(source);return found[0]?.rawValue||'';}catch{detector=undefined;}}
+    const scale=Math.min(1,limit/Math.max(width,height));canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+    ctx.drawImage(source,0,0,canvas.width,canvas.height);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+    return window.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'})?.data||'';
+  }
+  function showLogin(message){
+    stop();scanner.hidden=true;login.hidden=false;loading.hidden=true;
+    $('reception-login-status').textContent=message||'';
+  }
+  async function activate(session){
+    if(!session.signedIn){showLogin();return;}
+    login.hidden=true;loading.hidden=false;loading.textContent='Loading QR scanner…';
+    try{await loadQr();try{if('BarcodeDetector'in window&&(!BarcodeDetector.getSupportedFormats||(await BarcodeDetector.getSupportedFormats()).includes('qr_code')))detector=new BarcodeDetector({formats:['qr_code']});}catch{}
+      loading.hidden=true;scanner.hidden=false;$('reception-logout').hidden=!!session.owner;
+      show('ready','READY TO SCAN','Point the camera at the QR on the printed delegate poster.');
+    }catch(error){loading.textContent=error.message;}
+  }
+  async function checkToken(value){
+    if(busy)return;
+    busy=true;show('checking','CHECKING QR','Verifying registration…');
+    try{
+      // No separate verification/check-in click. A successful response is already recorded in MongoDB.
+      const data=await request(api+'/check-in',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:value})});
+      if(data.status==='approved'||data.status==='already_in'){
+        const location=[data.unit&&'Unit: '+data.unit,data.sector&&'Sector: '+data.sector,data.zone&&'Zone: '+data.zone].filter(Boolean).join(' · ');
+        const detail=(data.checkedInAt?'Checked in at '+omanTime(data.checkedInAt)+' Oman time. ':'')+location;
+        show(data.status,data.status==='approved'?'APPROVED · CHECKED IN':'ALREADY IN',data.name,detail);
+      }else show('denied','ACCESS DENIED',data.message||'Invalid entry QR.','No participation has been recorded.');
+    }catch(error){
+      if(error.status===401){showLogin('Reception session expired. Enter your access code to continue.');}
+      else show('error','UNABLE TO VERIFY','Network or server error. Present the QR again.','Do not allow entry until the registration is confirmed.');
+    }finally{busy=false;}
+  }
+  async function loop(now,generation){
+    if(!stream||generation!==scanGeneration)return;
+    if(!busy&&video.readyState>=2&&now-previousFrame>=140){
+      previousFrame=now;
+      try{
+        const value=await decode(video,video.videoWidth,video.videoHeight);
+        if(!stream||generation!==scanGeneration)return;
+        if(!value){if(!absentSince)absentSince=now;if(now-absentSince>=650)lastToken=undefined;}
+        else{absentSince=0;if(value!==lastToken){lastToken=value;await checkToken(value);}}
+      }catch{status.textContent='Camera image could not be decoded. Try repositioning the QR code.';}
+    }
+    if(stream&&generation===scanGeneration)frame=requestAnimationFrame(n=>void loop(n,generation));
+  }
+  camera.onclick=async()=>{
+    if(stream){stop();return;}
+    if(!navigator.mediaDevices?.getUserMedia){status.textContent='Camera unavailable. Use Scan QR image instead.';return;}
+    camera.disabled=true;
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+      video.srcObject=stream;$('camera-wrap').hidden=false;await video.play();
+      lastToken=undefined;absentSince=0;previousFrame=0;camera.textContent='Stop camera';
+      status.textContent='Scan a personal entry QR. Remove it from view before scanning the same QR again.';
+      const generation=++scanGeneration;frame=requestAnimationFrame(n=>void loop(n,generation));
+    }catch{stop();status.textContent='Camera access unavailable. Allow camera permissions or use Scan QR image.';}finally{camera.disabled=false;}
+  };
+  $('reception-upload').onclick=()=>{if(!busy)$('reception-image').click();};
+  $('reception-image').onchange=async event=>{
+    const file=event.target.files[0];event.target.value='';if(!file||busy)return;
+    // Pause camera while an uploaded print/pass is processed.
+    stop();const url=URL.createObjectURL(file);
+    try{const image=new Image();image.src=url;await image.decode();const token=await decode(image,image.naturalWidth,image.naturalHeight,1400);
+      if(token)await checkToken(token);else show('denied','QR NOT READABLE','Use a clear photo of the QR code.','No participation has been recorded.');
+    }catch{show('error','IMAGE UNAVAILABLE','Choose a clear JPEG or PNG image.');}finally{URL.revokeObjectURL(url);}
+  };
+  login.onsubmit=async event=>{
+    event.preventDefault();$('reception-signin').disabled=true;$('reception-login-status').textContent='Signing in…';
+    try{const session=await request(api+'/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('reception-code').value})});login.reset();await activate(session);}catch(error){$('reception-login-status').textContent=error.message;}finally{$('reception-signin').disabled=false;}
+  };
+  $('reception-logout').onclick=async()=>{try{await request(api+'/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});showLogin('Signed out.');}catch(error){status.textContent=error.message;}};
+  window.addEventListener('pagehide',stop);
+  try{await activate(await request(api+'/me'));}catch(error){loading.textContent=error.message+' — refresh to try again.';}
+}
+
+function setupAttendanceScreen(){
+  document.body.classList.add('dashboard-view');$('attendance-screen').hidden=false;
+  document.title='Annual Council · Live Attendance';const display=$('attendance-screen');
+  const format=new Intl.NumberFormat('en-GB');let loading=false;
+  async function refresh(){
+    if(loading)return;loading=true;
+    try{
+      const totals=await request('/api/council/totals');
+      if(!Number.isInteger(totals.registered)||!Number.isInteger(totals.participated))throw new Error('Invalid totals');
+      const r=totals.registered,p=totals.participated,percent=r?Math.min(100,Math.round(100*p/r)):0;
+      $('screen-registered').textContent=format.format(r);$('screen-participated').textContent=format.format(p);
+      $('screen-remaining').textContent=format.format(Math.max(0,r-p));$('screen-percent').textContent=percent+'%';
+      $('screen-bar').style.width=percent+'%';$('screen-track').setAttribute('aria-valuenow',String(percent));
+      $('live-label').textContent='LIVE';display.classList.remove('stale');$('screen-updated').textContent='Updated '+omanTime(totals.updatedAt)+' Oman time';
+    }catch{$('live-label').textContent='RECONNECTING';display.classList.add('stale');$('screen-updated').textContent='Connection interrupted · showing last available counts';}finally{loading=false;}
+  }
+  $('fullscreen').onclick=async()=>{try{
+    if(document.fullscreenElement){await document.exitFullscreen();}else if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen();}
+    else $('fullscreen').textContent='Use browser full screen';
+  }catch{$('fullscreen').textContent='Use browser full screen';}};
+  document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit full screen':'Full screen';});
+  void refresh();setInterval(refresh,3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
+}

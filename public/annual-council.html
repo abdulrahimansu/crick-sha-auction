@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#123c36">
   <title>KCF Oman National Committee · Annual Council</title>
-  <link rel="stylesheet" href="/css/council.css">
-  <script type="module" src="/js/council.js"></script>
+  <link rel="stylesheet" href="/css/council.css?v=entry-1">
+  <script type="module" src="/js/council.js?v=entry-1"></script>
 </head>
 <body>
   <main>
@@ -36,14 +36,14 @@
             <label class="crop-zoom">Zoom <input id="crop-zoom" type="range" min="1" max="5" step="0.05" value="1"></label>
           </fieldset>
         </div>
-        <p class="help">Organizers can view your details. Your photo is used on your delegate poster.</p>
+        <p class="help">Organizers can view your details. Your photo is used on your personalized poster with your unique event entry QR.</p>
         <button type="submit">Register as a delegate</button>
         <p id="form-status" role="status"></p>
       </form>
     </section>
     <section id="confirmation" class="panel" hidden>
       <h2 tabindex="-1" id="confirmed-title">Registration complete</h2>
-      <p id="confirmed-name"></p>
+      <p id="confirmed-name"></p><p class="help">Your poster includes your personal entry QR. Download it for printing and bring it to reception on event day.</p>
       <img id="poster-preview" class="poster" alt="Your Annual Council delegate poster" hidden>
       <div class="actions">
         <label class="option"><input id="poster-phone" type="checkbox"> Include phone on poster</label>
@@ -55,6 +55,13 @@
       <div class="section-header">
         <h2>Registered delegates</h2>
         <a href="/admin">Owner Admin</a>
+      </div>
+      <div class="council-nav"><a class="council-link primary" href="/annual-council?view=reception">Open reception scanner</a><a class="council-link" href="/annual-council?view=dashboard" target="_blank" rel="noopener">Live attendance dashboard ↗</a></div>
+      <div id="access-panel" class="access-panel" hidden>
+        <h3>Reception access</h3><p class="help">Generate a dedicated access code for receptionists. They can scan entry passes but cannot access the owner account or registration list.</p>
+        <div class="actions"><button id="generate-access" type="button">Generate access code</button><button id="revoke-access" type="button" class="secondary-btn" hidden>Revoke access</button></div>
+        <div id="access-code-panel" class="access-code" hidden><p>Share this code privately with reception. Resetting the code signs out previous reception sessions.</p><strong id="access-code"></strong><button id="copy-access-code" type="button">Copy code</button></div>
+        <p id="access-status" role="status"></p>
       </div>
       <div id="qr-panel" class="qr-panel" hidden>
         <img src="/images/annual-council-qr.png" alt="Scan to open Annual Council registration" width="130" height="130">
@@ -70,6 +77,33 @@
         <button type="button" id="previous-page">Previous page</button>
         <button type="button" id="next-page">Next page</button>
       </div>
+    </section>
+    <section id="reception" class="panel" hidden>
+      <div class="section-header"><h2>Reception · QR CHECK-IN</h2><a href="/annual-council?view=dashboard" target="_blank" rel="noopener">Attendance screen ↗</a></div>
+      <p id="reception-loading" role="status">Checking access…</p>
+      <form id="reception-login" class="reception-login" hidden>
+        <h3>Reception staff sign-in</h3><p class="help">Enter the access code provided by the organizer. No CrickSha admin credentials are needed.</p>
+        <label>Reception access code<input id="reception-code" name="code" required maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter your code"></label>
+        <button type="submit" id="reception-signin">Sign in</button><p id="reception-login-status" role="alert" class="help"></p>
+      </form>
+      <div id="scanner" hidden>
+        <div id="scan-result" class="scan-result ready" aria-live="assertive" aria-atomic="true">
+          <div class="scan-icon" id="scan-icon">QR</div><div><div id="scan-title">READY TO SCAN</div><p id="scan-name">Point the camera at the QR on the printed delegate poster.</p><p id="scan-info"></p></div>
+        </div>
+        <div class="actions scanner-actions"><button type="button" id="reception-camera">Start camera</button><button type="button" id="reception-upload" class="secondary-btn">Scan QR image</button><input id="reception-image" type="file" accept="image/*" hidden><button type="button" id="reception-logout" class="secondary-btn" hidden>Sign out</button></div>
+        <div class="camera-wrap" id="camera-wrap" hidden><video id="reception-video" autoplay muted playsinline></video><div class="scan-guide" aria-hidden="true"></div></div>
+        <p id="reception-status" role="status">Scan each delegate once. The next QR can be scanned immediately.</p>
+      </div>
+    </section>
+    <section id="attendance-screen" class="attendance-screen" hidden>
+      <header class="attendance-head"><img src="/images/council-kcf-wordmark.png" alt="KCF Oman" width="1054" height="355"><div><p>OMAN NATIONAL COMMITTEE</p><h1>Annual Council</h1><span>15 January 2027 · Crowne Plaza</span></div><div class="screen-tools"><span class="live-badge"><span class="live-dot"></span><span id="live-label">CONNECTING</span></span><button id="fullscreen" class="screen-button" type="button">Full screen</button></div></header>
+      <div class="screen-heading"><p>LIVE ATTENDANCE</p><h2>Delegate participation</h2></div>
+      <div class="screen-metrics">
+        <article class="screen-card registered"><span class="screen-label">TOTAL REGISTERED</span><strong id="screen-registered">—</strong><span class="screen-card-detail">Registered delegates</span></article>
+        <article class="screen-card participated"><span class="screen-label">TOTAL PARTICIPATED</span><strong id="screen-participated">—</strong><span class="screen-card-detail">Checked in at reception</span></article>
+      </div>
+      <div class="screen-progress"><div class="screen-progress-top"><div><span>Attendance</span><strong id="screen-percent">—</strong></div><div class="remaining"><span>Yet to arrive</span><strong id="screen-remaining">—</strong></div></div><div class="screen-track" role="progressbar" aria-label="Attendance percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="screen-track"><div id="screen-bar"></div></div></div>
+      <footer class="screen-footer"><span>Reception check-in · Live database</span><span id="screen-updated">Waiting for live data…</span></footer>
     </section>
   </main>
 </body>

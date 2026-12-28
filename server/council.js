@@ -1,5 +1,6 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
 const { collection } = require('./db');
 const { HttpError } = require('./errors');
 
@@ -31,7 +32,7 @@ async function register(body) {
   }
   const id = body.id.toLowerCase();
   const delegates = await collection('council_delegates');
-  const entry = { _id: id, ...details, jpeg: photo.toString('base64'), registeredAt: new Date() };
+  const entry = { _id: id, ...details, jpeg: photo.toString('base64'), registeredAt: new Date(), entryToken: randomUUID() };
   try {
     await delegates.insertOne(entry);
   } catch (error) {
@@ -40,8 +41,11 @@ async function register(body) {
     if (!saved || fields.some(field => saved[field] !== entry[field]) || saved.jpeg !== entry.jpeg) {
       throw new HttpError(409, 'This registration was already saved. Reload the form to register another delegate.');
     }
+    // Retry of the same registration returns the same QR, even for older registrations.
+    const prior=await ensureEntryPass(id);
+    return {saved:true,entryToken:prior.entryToken};
   }
-  return { saved: true };
+  return {saved:true,entryToken:entry.entryToken};
 }
 
 async function list(after) {
@@ -63,4 +67,36 @@ async function photo(id) {
   return Buffer.from(result.jpeg, 'base64');
 }
 
-module.exports = { register, list, photo };
+// Existing registrations keep their identity; issue a persistent token when the owner
+// downloads a replacement poster. No manual approval step is required.
+async function ensureEntryPass(id) {
+  if (typeof id!=='string'||!registrationId.test(id)) throw new HttpError(404,'Delegate not found.');
+  const delegates=await collection('council_delegates');
+  await delegates.updateOne({_id:id.toLowerCase(),entryToken:null},{$set:{entryToken:randomUUID()}});
+  const entry=await delegates.findOne({_id:id.toLowerCase()},{projection:{jpeg:0}});
+  if(!entry)throw new HttpError(404,'Delegate not found.');
+  return entry;
+}
+function scanResult(entry,status) {
+  return {status,name:entry.name,checkedInAt:entry.checkedInAt,unit:entry.unit,sector:entry.sector,zone:entry.zone};
+}
+async function checkIn(raw) {
+  const token=typeof raw==='string'?raw.trim().replace(/^KCF-ENTRY:/i,'').toLowerCase():'';
+  if(!registrationId.test(token))return {status:'denied',message:'Scan the personal entry QR printed on the delegate poster.'};
+  const delegates=await collection('council_delegates');
+  const projection={_id:0,name:1,unit:1,sector:1,zone:1,checkedInAt:1};
+  // One atomic conditional write across all reception devices; prevents double-counting.
+  const entry=await delegates.findOneAndUpdate({entryToken:token,checkedInAt:null},
+    {$set:{checkedInAt:new Date()}},{returnDocument:'after',projection});
+  if(entry)return scanResult(entry,'approved');
+  const previous=await delegates.findOne({entryToken:token},{projection});
+  if(previous?.checkedInAt)return scanResult(previous,'already_in');
+  return {status:'denied',message:'No registered delegate matches this entry QR.'};
+}
+async function totals() {
+  const delegates=await collection('council_delegates');
+  // One aggregate query yields a consistent snapshot of registered and participated counts.
+  const [row]=await delegates.aggregate([{$group:{_id:null,registered:{$sum:1},participated:{$sum:{$cond:[{$eq:[{$type:'$checkedInAt'},'date']},1,0]}}}}]).toArray();
+  return {registered:row?.registered||0,participated:row?.participated||0,updatedAt:new Date().toISOString()};
+}
+module.exports = { register, list, photo, ensureEntryPass, checkIn, totals };
