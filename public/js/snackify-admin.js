@@ -47,7 +47,7 @@ function showDashboard(session){
     $('change-password').hidden=false;$('password-panel').hidden=true;
   }
   $('dashboard').hidden=false;$('products-tab').hidden=!actor.canEditProducts;
-  activeTab='orders';page=1;switchTab('orders');clearInterval(timer);timer=setInterval(refresh,15000);
+  activeTab='orders';page=1;const initialTab=!team && new URLSearchParams(location.search).get('tab')==='staff'?'staff':'orders';switchTab(initialTab);clearInterval(timer);timer=setInterval(refresh,15000);
 }
 function error(e){
   if(e.status===401){showLogin();if(team){$('login-error').textContent='Your session ended. Please sign in again.';$('login-error').hidden=false;}}
