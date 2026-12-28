@@ -42,10 +42,16 @@ async function loadProducts() {
     $('retry-products').onclick = loadProducts;
   }
 }
+function productPhoto(p,thumb=false) {
+  const classes='product-image'+(thumb?' cart-thumb':'');
+  if(p.hasPhoto) return `<div class="${classes} custom-photo"><img loading="lazy" alt="${esc(p.name)}" src="/api/snackify/photo/${encodeURIComponent(p.id)}?v=${Number(p.photoVersion)||0}"></div>`;
+  if([0,1,2].includes(p.image)) return `<div role="img" aria-label="Illustrative ${esc(p.name)} packaging" class="${classes}" data-image="${p.image}"></div>`;
+  return `<div class="${classes} product-placeholder" aria-label="${esc(p.name)}">${esc(thumb?p.name.slice(0,2).toUpperCase():p.name)}</div>`;
+}
 function renderProducts() {
   $('products-grid').innerHTML = products.length ? products.map(p => `
     <article class="product-card">
-      <div role="img" aria-label="Illustrative ${esc(p.name)} packaging" class="product-image" data-image="${Number(p.image)}"></div>
+      ${productPhoto(p)}
       <div class="product-body"><p class="product-category">${esc(p.category)}</p>
         <h3 class="product-name">${esc(p.name)}</h3><p class="product-description">${esc(p.description)}</p>
         <div class="product-bottom"><span class="price">${money(p.pricePaise)}</span>
@@ -66,7 +72,7 @@ function renderCart() {
   $('order-success').hidden = true; form.hidden = !list.length;
   $('checkout-error').hidden = true;
   $('cart-content').innerHTML = list.length ? list.map(({product:p,quantity:q}) => `
-  <div class="cart-item"><div class="product-image cart-thumb" data-image="${Number(p.image)}"></div>
+  <div class="cart-item">${productPhoto(p,true)}
     <div class="cart-item-details"><strong>${esc(p.name)}</strong><small>${money(p.pricePaise*q)}</small></div>
     <div class="qty"><button type="button" aria-label="Remove one ${esc(p.name)}" data-change="${esc(p.id)}" data-delta="-1">−</button><span>${q}</span><button type="button" aria-label="Add one ${esc(p.name)}" data-change="${esc(p.id)}" data-delta="1">+</button></div></div>`).join('') +
     `<div class="cart-total"><span>Items subtotal</span><strong>${money(total())}</strong></div>`

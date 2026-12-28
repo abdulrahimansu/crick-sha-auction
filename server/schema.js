@@ -9,7 +9,7 @@
 //   audit       Owner and customer activity log.
 //   ratelimits  Sign-in throttling and registration limits (documents expire by themselves).
 
-const COLLECTIONS = ['users', 'auctions', 'audit', 'ratelimits', 'matches', 'snackify_settings', 'snackify_orders'];
+const COLLECTIONS = ['users', 'auctions', 'audit', 'ratelimits', 'matches', 'snackify_settings', 'snackify_orders', 'snackify_staff', 'snackify_product_photos'];
 
 async function ensureSchema(db) {
   const existing = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((item) => item.name));
@@ -29,7 +29,8 @@ async function ensureSchema(db) {
     db.collection('ratelimits').createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection('snackify_orders').createIndex({ createdAt: -1 }),
     db.collection('snackify_orders').createIndex({ status: 1, createdAt: -1 }),
-    db.collection('snackify_orders').createIndex({ unread: 1, createdAt: -1 })
+    db.collection('snackify_orders').createIndex({ unread: 1, createdAt: -1 }),
+    db.collection('snackify_orders').createIndex({ paymentStatus: 1, createdAt: -1 })
   ]);
 
   if (existing.has('accounts')) await moveLegacyAccounts(db);

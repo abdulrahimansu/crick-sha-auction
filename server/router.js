@@ -11,6 +11,7 @@ const { HttpError } = require('./errors');
 const surprise = require('./surprise-access');
 const council = require('./council');
 const snackify = require('./snackify');
+const snackifyStaff = require('./snackify-staff');
 const sessions = require('./sessions');
 const auctions = require('./auctions');
 const accounts = require('./accounts');
@@ -129,14 +130,15 @@ async function adminRoute(req, res, parts, method, query) {
   if (!isOwner) return send(res, 401, { error: 'Owner sign-in required.' });
 
   if (first === 'snackify') {
-    if (id === 'summary' && parts.length === 3 && method === 'GET') return send(res, 200, await snackify.summary());
-    if (id === 'products' && parts.length === 3) {
-      if (method === 'GET') return send(res, 200, await snackify.catalog(true));
-      if (method === 'POST') return send(res, 200, await snackify.saveCatalog(await readBody(req)));
+    if (id === 'staff') {
+      snackifyMutation(req, method);
+      if (parts.length === 3 && method === 'GET') return send(res, 200, await snackifyStaff.list());
+      if (parts.length === 3 && method === 'POST') return send(res, 201, await snackifyStaff.create(await readBody(req)));
+      if (parts.length === 4 && method === 'PATCH') return send(res, 200, await snackifyStaff.update(action, await readBody(req)));
+      if (parts.length === 5 && parts[4] === 'reset' && method === 'POST') return send(res, 200, await snackifyStaff.reset(action));
+      return send(res, 404, {error:'Not found.'});
     }
-    if (id === 'orders' && parts.length === 3 && method === 'GET') return send(res, 200, await snackify.listOrders(query.get('status'), query.get('page')));
-    if (id === 'orders' && action && parts.length === 4 && method === 'PATCH') return send(res, 200, await snackify.updateOrder(action, await readBody(req)));
-    return send(res, 404, { error: 'Not found.' });
+    return snackifyManagement(req,res,parts.slice(2),method,query,true,'owner');
   }
 
   if (first === 'council' && method === 'GET') {
@@ -185,6 +187,45 @@ async function adminRoute(req, res, parts, method, query) {
     if (action === 'limits') return send(res, 200, await accounts.setLimits(id, body));
   }
   return send(res, 404, { error: 'Not found.' });
+}
+
+// Snackify staff endpoints are separate from /api/admin. Only this specific allowlist
+// is shared with the owner dashboard, never the CrickSha admin route itself.
+function snackifyMutation(req,method) {
+  if (['GET','HEAD'].includes(method)) return;
+  const origin=header(req,'origin');
+  if (header(req,'sec-fetch-site') && !['same-origin','none'].includes(header(req,'sec-fetch-site')))
+    throw new HttpError(403,'Open this portal directly to make changes.');
+  if (origin) {
+    let originHost;
+    try { originHost=new URL(origin).host; } catch { throw new HttpError(403,'Invalid request origin.'); }
+    if (originHost!==header(req,'host')) throw new HttpError(403,'Invalid request origin.');
+  }
+}
+async function snackifyManagement(req,res,parts,method,query,canEditProducts,actor) {
+  snackifyMutation(req,method);
+  const [id,action,third]=parts;
+  if(id==='summary' && parts.length===1 && method==='GET') return send(res,200,await snackify.summary());
+  if(id==='products'){
+    if(!canEditProducts) return send(res,403,{error:'Product editing is not enabled for this account.'});
+    if(parts.length===1 && method==='GET') return send(res,200,await snackify.catalog(true));
+    if(parts.length===1 && method==='POST') return send(res,200,await snackify.saveCatalog(await readBody(req)));
+    if(parts.length===3 && third==='photo' && method==='POST') return send(res,200,await snackify.savePhoto(action,await readBody(req)));
+  }
+  if(id==='orders' && parts.length===1 && method==='GET') return send(res,200,await snackify.listOrders(query.get('status'),query.get('page'),query.get('payment')));
+  if(id==='orders' && parts.length===2 && method==='PATCH') return send(res,200,await snackify.updateOrder(action,await readBody(req),actor));
+  return send(res,404,{error:'Not found.'});
+}
+async function snackifyTeamRoute(req,res,parts,method,query) {
+  snackifyMutation(req,method);
+  if(parts.length===1 && parts[0]==='login' && method==='POST') return send(res,200,await snackifyStaff.login(req,res,await readBody(req)));
+  if(parts.length===1 && parts[0]==='logout' && method==='POST') return send(res,200,await snackifyStaff.logout(req,res));
+  const doc=await snackifyStaff.session(req);
+  if(parts.length===1 && parts[0]==='me' && method==='GET') return send(res,200,doc?{signedIn:true,staff:snackifyStaff.publicStaff(doc)}:{signedIn:false});
+  if(!doc) return send(res,401,{error:'Snackify team sign-in required.'});
+  if(parts.length===1 && parts[0]==='password' && method==='POST') return send(res,200,await snackifyStaff.changePassword(req,res,doc,await readBody(req)));
+  if(doc.mustChangePassword) return send(res,403,{error:'Change your temporary password before continuing.',mustChangePassword:true});
+  return snackifyManagement(req,res,parts,method,query,doc.canEditProducts===true,'staff:'+doc._id);
 }
 
 // ---- /api/auctions -----------------------------------------------------------------------------
@@ -360,6 +401,18 @@ async function handle(req, res) {
         return await surprise.serve(res, parts[1]);
       }
       return send(res, 404, { error: 'Not found.' });
+    }
+
+    if (parts[0] === 'snackify-team') {
+      return await snackifyTeamRoute(req,res,parts.slice(1),method,url.searchParams);
+    }
+    if (parts[0] === 'snackify' && parts[1]==='photo' && parts.length===3 && method==='GET') {
+      const picture=await snackify.photo(parts[2]);
+      res.statusCode=200;
+      res.setHeader('Content-Type',picture.contentType);
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('Cache-Control','public, max-age=300');
+      return res.end(picture.bytes);
     }
 
     if (parts[0] === 'snackify' && parts.length === 2) {

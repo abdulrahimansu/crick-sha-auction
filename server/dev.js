@@ -13,7 +13,7 @@ const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2'
 };
-const pages = { '/': 'index.html', '/register': 'register.html', '/admin': 'admin.html', '/annual-council': 'annual-council.html', '/snackify': 'snackify.html', '/snackify-admin': 'snackify-admin.html' };
+const pages = { '/': 'index.html', '/register': 'register.html', '/admin': 'admin.html', '/annual-council': 'annual-council.html', '/snackify': 'snackify.html', '/snackify-admin': 'snackify-admin.html', '/snackify-team': 'snackify-team.html' };
 
 http.createServer((req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;

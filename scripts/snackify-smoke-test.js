@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const tables = new Map();
 const replicate = value => value == null ? value : structuredClone(value);
-const matches = (doc,filter) => Object.entries(filter).every(([key,value])=>doc[key]===value);
+const matches = (doc,filter) => Object.entries(filter).every(([key,value])=>value?.$in ? value.$in.some(v=>v===null ? doc[key]==null : doc[key]===v) : value===null ? doc[key]==null : doc[key]===value);
 const collection = async name => {
   if (!tables.has(name)) tables.set(name,new Map());
   const table=tables.get(name);
@@ -34,7 +34,7 @@ const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.jpg
 const server=http.createServer((req,res)=>{
   if(req.url.startsWith('/api/'))return handle(req,res);
   const pathname=new URL(req.url,'http://localhost').pathname;
-  const relative=({'/snackify':'snackify.html','/snackify-admin':'snackify-admin.html','/admin':'admin.html'})[pathname]||pathname.replace(/^\/+/, '');
+  const relative=({'/snackify':'snackify.html','/snackify-admin':'snackify-admin.html','/snackify-team':'snackify-team.html','/admin':'admin.html'})[pathname]||pathname.replace(/^\/+/, '');
   const file=path.resolve(root,relative);
   if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.statusCode=404;return res.end('Not found');}
   res.setHeader('content-type',types[path.extname(file)]||'application/octet-stream');fs.createReadStream(file).pipe(res);
@@ -43,7 +43,7 @@ async function main(){
   await new Promise(resolve=>server.listen(process.env.PREVIEW_PORT?Number(process.env.PREVIEW_PORT):0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   if(process.env.PREVIEW_PORT){console.log(JSON.stringify({origin,ownerCookie}));return;}
-  const request=async(url,method='GET',body,cookie)=>{const res=await fetch(origin+url,{method,headers:{...(cookie?{cookie}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});return [res.status,await res.json()];};
+  const request=async(url,method='GET',body,cookie,headers={})=>{const res=await fetch(origin+url,{method,headers:{...(cookie?{cookie}:{}),...(body?{'content-type':'application/json'}:{}),...headers},body:body?JSON.stringify(body):undefined});return [res.status,await res.json(),res.headers.get('set-cookie')?.split(';')[0],res.headers.get('set-cookie')];};
   const [catalogStatus,catalog]=await request('/api/snackify/products');assert.equal(catalogStatus,200);assert.equal(catalog.products.length,3);assert.equal(catalog.currency,'INR');
   assert.equal(catalog.products[0].pricePaise,25000);
   assert.equal((await request('/api/admin/snackify/orders'))[0],401);
@@ -76,7 +76,78 @@ async function main(){
   assert.equal((await request('/api/admin/snackify/products','POST',prod,ownerCookie))[0],200);
   const [,changedCatalog]=await request('/api/snackify/products');assert.equal(changedCatalog.products.length,2);assert.equal(changedCatalog.products[0].pricePaise,29000);
   assert.equal((await request('/api/snackify/orders','POST',{...order,requestId:crypto.randomUUID()}))[0],409);
-  for(const page of ['/snackify','/snackify-admin','/js/snackify.js','/css/snackify.css','/images/snackify/products.jpg'])assert.equal((await fetch(origin+page)).status,200);
-  console.log('PASS: catalog, checkout, server-side pricing, duplicate protection, owner security, unread notifications, status updates, INR catalog editing, historical OMR order preservation and assets.');
+  // Staff access is entirely separate from CrickSha owner/customer access.
+  const team='/api/snackify-team', owner='/api/admin/snackify';
+  assert.equal((await request(team+'/orders'))[0],401);
+  assert.equal((await request(team+'/orders','GET',undefined,ownerCookie))[0],401);
+  assert.equal((await request(owner+'/staff','POST',{displayName:'Test Worker',username:'test.worker',canEditProducts:true},customerCookie))[0],401);
+  assert.equal((await request(owner+'/staff','POST',{displayName:'Test Worker',username:'test.worker',canEditProducts:false},ownerCookie,{'sec-fetch-site':'cross-site'}))[0],403);
+  const [staffCreated,worker]=await request(owner+'/staff','POST',{displayName:'Test Worker',username:'test.worker',canEditProducts:false},ownerCookie);
+  assert.equal(staffCreated,201);assert.equal(worker.staff.mustChangePassword,true);assert.ok(worker.temporaryPassword.length>=12);
+  const stored=await (await collection('snackify_staff')).findOne({_id:'test.worker'});
+  assert.ok(stored.passwordHash);assert.notEqual(stored.passwordHash,worker.temporaryPassword);assert.ok(!JSON.stringify(stored).includes(worker.temporaryPassword));
+  assert.equal((await request(owner+'/staff','POST',{displayName:'Another',username:'test.worker',canEditProducts:true},ownerCookie))[0],409);
+  const [,staffList]=await request(owner+'/staff','GET',undefined,ownerCookie);assert.equal(staffList.staff.length,1);assert.equal(staffList.staff[0].passwordHash,undefined);
+  assert.equal((await request(team+'/login','POST',{username:'test.worker',password:'incorrect'}))[0],401);
+  const [loginStatus,login,initialCookie,cookieHeader]=await request(team+'/login','POST',{username:'test.worker',password:worker.temporaryPassword},undefined,{'x-forwarded-proto':'https'});
+  assert.equal(loginStatus,200);assert.equal(login.staff.mustChangePassword,true);assert.match(cookieHeader,/HttpOnly/);assert.match(cookieHeader,/SameSite=Strict/);assert.match(cookieHeader,/Secure/);assert.match(cookieHeader,/Path=\/api\/snackify-team/);
+  assert.equal((await request(team+'/orders','GET',undefined,initialCookie))[0],403);
+  assert.equal((await request(team+'/password','POST',{currentPassword:worker.temporaryPassword,newPassword:'short'},initialCookie))[0],400);
+  const newPassword='test-long-password-only';
+  const [passwordStatus,,staffCookie]=await request(team+'/password','POST',{currentPassword:worker.temporaryPassword,newPassword},initialCookie);
+  assert.equal(passwordStatus,200);assert.notEqual(staffCookie,initialCookie);
+  assert.equal((await request(team+'/orders','GET',undefined,initialCookie))[0],401);
+  assert.equal((await request(team+'/orders','GET',undefined,staffCookie))[0],200);
+  assert.equal((await request(team+'/products','GET',undefined,staffCookie))[0],403);
+  assert.equal((await request('/api/admin/accounts','GET',undefined,staffCookie))[0],401);
+  assert.equal((await request('/api/admin/report','GET',undefined,staffCookie))[0],401);
+  assert.equal((await request(owner+'/staff','GET',undefined,staffCookie))[0],401);
+  assert.equal((await request(team+'/staff','GET',undefined,staffCookie))[0],404);
+  assert.equal((await request('/api/auctions','POST',{},staffCookie))[0],401);
+  assert.equal((await request('/api/account/me','GET',undefined,staffCookie))[1].signedIn,false);
+  assert.equal((await request(team+'/orders/'+order.requestId,'PATCH',{paymentStatus:'Paid'},staffCookie))[0],200);
+  const [,paid]=await request(team+'/orders','GET',undefined,staffCookie);
+  const paidOrder=paid.orders.find(o=>o._id===order.requestId);
+  assert.equal((await request(team+'/orders?payment=Paid','GET',undefined,staffCookie))[1].total,1);
+  assert.equal((await request(team+'/orders?payment=Unpaid','GET',undefined,staffCookie))[1].orders.find(o=>o._id===legacyId).paymentStatus,'Unpaid');
+  assert.equal(paidOrder.status,'Confirmed');assert.equal(paidOrder.paymentStatus,'Paid');assert.equal(paidOrder.paymentUpdatedBy,'staff:test.worker');
+  assert.equal((await request(team+'/orders/'+order.requestId,'PATCH',{paymentStatus:'made-up'},staffCookie))[0],400);
+  assert.equal((await request(team+'/orders/'+order.requestId,'PATCH',{status:'Completed'},staffCookie))[0],200);
+  assert.equal((await request(team+'/orders','GET',undefined,staffCookie))[1].orders.find(o=>o._id===order.requestId).paymentStatus,'Paid');
+  // Owner permission changes apply immediately, and newly added products reach the public store.
+  assert.equal((await request(owner+'/staff/test.worker','PATCH',{canEditProducts:true},ownerCookie))[0],200);
+  const [,staffCatalog]=await request(team+'/products','GET',undefined,staffCookie);
+  staffCatalog.products.push({id:null,name:'New Wellness Product',category:'Wellness',description:'Test product',pricePaise:12300,active:true});
+  const [newCatalogStatus,newCatalog]=await request(team+'/products','POST',staffCatalog,staffCookie);
+  assert.equal(newCatalogStatus,200);const newProduct=newCatalog.products.find(p=>p.name==='New Wellness Product');assert.ok(newProduct.id);
+  assert.equal((await request(team+'/products','POST',staffCatalog,staffCookie))[0],409);
+  assert.equal((await request('/api/snackify/products'))[1].products.find(p=>p.id===newProduct.id).pricePaise,12300);
+  const photoBase64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xn6cAAAAASUVORK5CYII=';
+  assert.equal((await request(team+'/products/'+newProduct.id+'/photo','POST',{photo:'data:image/png;base64,'+photoBase64},staffCookie))[0],200);
+  assert.equal((await request(team+'/products/'+newProduct.id+'/photo','POST',{photo:'data:image/svg+xml;base64,AAAA'},staffCookie))[0],400);
+  const photo=await fetch(origin+'/api/snackify/photo/'+newProduct.id);assert.equal(photo.status,200);assert.equal(photo.headers.get('content-type'),'image/png');assert.equal(Buffer.from(await photo.arrayBuffer()).toString('base64'),photoBase64);
+  assert.equal((await request('/api/snackify/products'))[1].products.find(p=>p.id===newProduct.id).hasPhoto,true);
+  const newOrder={...order,requestId:crypto.randomUUID(),items:[{id:newProduct.id,quantity:2,pricePaise:12300}]};
+  assert.equal((await request('/api/snackify/orders','POST',newOrder))[1].totalPaise,24600);
+  const [,editCatalog]=await request(team+'/products','GET',undefined,staffCookie);
+  editCatalog.products.find(p=>p.id===newProduct.id).pricePaise=50000;
+  editCatalog.products.find(p=>p.id===newProduct.id).active=false;
+  assert.equal((await request(team+'/products','POST',editCatalog,staffCookie))[0],200);
+  assert.ok(!(await request('/api/snackify/products'))[1].products.some(p=>p.id===newProduct.id));
+  assert.equal((await request(team+'/orders','GET',undefined,staffCookie))[1].orders.find(o=>o._id===newOrder.requestId).totalPaise,24600);
+  assert.equal((await request(owner+'/staff/test.worker','PATCH',{enabled:false},ownerCookie))[0],200);
+  assert.equal((await request(team+'/orders','GET',undefined,staffCookie))[0],401);
+  assert.equal((await request(team+'/login','POST',{username:'test.worker',password:newPassword}))[0],401);
+  assert.equal((await request(owner+'/staff/test.worker','PATCH',{enabled:true},ownerCookie))[0],200);
+  const [reloginStatus,,reloginCookie]=await request(team+'/login','POST',{username:'test.worker',password:newPassword});assert.equal(reloginStatus,200);
+  const [resetStatus,reset]=await request(owner+'/staff/test.worker/reset','POST',{},ownerCookie);assert.equal(resetStatus,200);assert.notEqual(reset.temporaryPassword,worker.temporaryPassword);
+  assert.equal((await request(team+'/orders','GET',undefined,reloginCookie))[0],401);
+  assert.equal((await request(team+'/login','POST',{username:'test.worker',password:newPassword}))[0],401);
+  const [resetLogin,,resetCookie]=await request(team+'/login','POST',{username:'test.worker',password:reset.temporaryPassword});assert.equal(resetLogin,200);
+  assert.equal((await request(team+'/logout','POST',{},resetCookie))[0],200);
+  assert.equal((await request(team+'/me','GET',undefined,resetCookie))[1].signedIn,false);
+  assert.equal((await request(owner+'/orders','GET',undefined,ownerCookie))[0],200);
+  for(const page of ['/snackify','/snackify-admin','/snackify-team','/js/snackify.js','/css/snackify.css','/images/snackify/products.jpg'])assert.equal((await fetch(origin+page)).status,200);
+  console.log('PASS: catalog, checkout, server-side pricing, duplicate protection, owner security, unread notifications, status updates, INR catalog editing, historical OMR orders, staff isolation, password rotation, account revocation, product permission enforcement, dynamic product checkout, photo upload, price snapshots, payment and delivery isolation, and assets.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{if(!process.env.PREVIEW_PORT)server.close();});

@@ -2,26 +2,26 @@
 
 ## Routes
 
-- Public customer store: /snackify
-- Owner dashboard: /snackify-admin (linked from CrickSha /admin after owner sign-in)
-- The public store accepts orders without customer registration.
+- Customer ordering: https://www.cricksha.com/snackify
+- Staff login and backend: https://www.cricksha.com/snackify-team
+- Owner dashboard: https://www.cricksha.com/snackify-admin (owner account only; linked from CrickSha /admin)
 
-## Database
+## Staff access
 
-The existing MongoDB configuration is reused. The module creates `snackify_settings` and `snackify_orders` independently of auction collections. Existing owner sessions protect all /api/admin/snackify endpoints. Order totals are calculated from server-side catalog prices and stored as integer paise (INR). Historical OMR orders remain unchanged and continue to display their original currency. Earlier OMR catalog settings retain descriptions and availability, not OMR prices.
+Sign in to CrickSha as the owner, open Snackify, and choose **Team access**. Create a named staff account, choose a username and optionally allow product editing. The generated random temporary password is shown once; share it privately. The staff member must replace it with a password of at least 12 characters on first sign-in. Do not share your CrickSha credentials.
 
-## Demo products
+Staff can view orders, customer delivery/contact details, unread alerts, update order and payment statuses, and filter orders. Product editing permission additionally allows adding/editing products, INR pricing, photos and availability. Only the owner can create, disable, enable, reset or change permissions of staff accounts. Disable/reset immediately revokes the session. Staff sessions are separate, revocable, limited to 12 hours and one signed-in device per staff account. Staff accounts cannot access owner/customer administration or create auctions.
 
-| Product | INR (Rs.) |
-| -- | --: |
-| Face Pack | 250.00 |
-| Menthe Leha | 350.00 |
-| Protein Powder | 550.00 |
+## Product catalog and orders
 
-Photo and prices are illustrative. The owner can edit prices, short descriptions and availability in the product settings. Product photos are served locally from public/images/snackify/products.jpg. Replace this image and product presentation with actual approved packaging before commercial launch.
+The three existing products and saved settings are preserved. Add new products with name, category, description, price in rupees, and availability. Save the product first, then upload a photo; the browser compresses it to a JPEG. Up to 50 products can be configured. Hiding a product prevents new orders; historical order items/prices remain unchanged. The original sample product photos and pricing remain illustrative until replaced.
 
-Checkout does not charge the customer. The owner contacts the customer to confirm availability, delivery fee and payment. Dashboard order notifications persist as unread counts and refresh every 15 seconds; optional browser notifications require permission and an open dashboard. Neither background push, WhatsApp nor email delivery is configured.
+Order delivery status is separate from payment status. Payment statuses are **Unpaid**, **Paid**, and **Refunded**; existing orders without a recorded payment status show as Unpaid. Updates are manual records by the owner or staff. This is not a payment gateway and does not collect or refund money automatically. Confirm actual receipt/payment with the customer before marking Paid. Browser notifications require permission and an open dashboard (15-second refresh).
+
+## Database and security
+
+The existing MongoDB configuration is reused. Snackify uses separate collections: `snackify_settings`, `snackify_orders`, `snackify_staff`, and `snackify_product_photos`. The staff API requires its own HttpOnly, SameSite=Strict session cookie, restricted to /api/snackify-team; HTTPS on Vercel. Only salted scrypt password hashes and session token hashes are stored. No credential is shipped in the source code. Login attempts are limited with the existing database-backed rate limits. Owner endpoints still require the existing owner session. Order totals use server-side catalog prices, stored as integer paise (INR); historical OMR orders retain their original amounts/currency. Concurrent catalog changes are checked using a revision token.
 
 ## Verification
 
-Run `node scripts/snackify-smoke-test.js` for the local end-to-end API integration test with an in-memory database adapter, without using production data. Test against a dedicated MongoDB test database and visually check desktop/mobile before customer launch. Existing Vercel routing uses the same Node.js API and static assets; no new service or package dependency is required.
+Run `node scripts/snackify-smoke-test.js` to test existing order and catalog functionality, owner/customer/staff access isolation, forced password change, revocation, permission control, product creation and image upload, stale-price rejection, and payment vs delivery status with an in-memory test database (no production data). Verify frontend login and ordering on desktop/mobile after deployment against the real MongoDB configuration. Existing Vercel routing, database, and Node dependencies are reused; no new service or paid plan is needed.
