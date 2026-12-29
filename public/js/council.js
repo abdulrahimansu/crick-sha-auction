@@ -234,7 +234,15 @@ async function delegatePoster(delegate, source, includePhone = false) {
   const footer = canvas.height - 81;
   ctx.fillStyle = '#175443';
   ctx.fillRect(28, footer, 1024, 53);
-  posterText(ctx, 'KCF OMAN NATIONAL COMMITTEE', 540, footer + 34, 916, '650 18px system-ui', '#fff1cf');
+  // Reuse the approved rounded KCF wordmark so the footer remains consistent
+  // across browsers even when the Cooper Black font is not installed.
+  const footerText='OMAN NATIONAL COMMITTEE',footerLogoWidth=105,footerGap=14;
+  const footerLogoHeight=footerLogoWidth*wordmark.naturalHeight/wordmark.naturalWidth;
+  ctx.font='700 18px system-ui';
+  const footerTextWidth=ctx.measureText(footerText).width;
+  const footerLeft=(canvas.width-footerLogoWidth-footerGap-footerTextWidth)/2;
+  ctx.drawImage(wordmark,footerLeft,footer+(53-footerLogoHeight)/2,footerLogoWidth,footerLogoHeight);
+  posterText(ctx,footerText,footerLeft+footerLogoWidth+footerGap+footerTextWidth/2,footer+33,916,'700 18px system-ui','#fff1cf');
   const result = await canvasBlob(canvas);
   if (!result) throw new Error('The browser could not create the poster.');
   return result;
@@ -324,6 +332,42 @@ function setupRegistration() {
   });
 }
 
+async function prepareOrganizerPoster(delegate,source){
+  if(!delegate.entryToken)Object.assign(delegate,await request('/api/admin/council/'+encodeURIComponent(delegate._id)+'/entry-pass',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}));
+  return delegatePoster(delegate,source);
+}
+
+let organizerPreviewVersion=0,organizerPreviewUrl,organizerPreviewBlob,organizerPreviewDelegate;
+function clearOrganizerPreview(){
+  organizerPreviewVersion++;
+  if(organizerPreviewUrl)URL.revokeObjectURL(organizerPreviewUrl);
+  organizerPreviewUrl=organizerPreviewBlob=organizerPreviewDelegate=undefined;
+  const image=$('poster-dialog-image');image.hidden=true;image.removeAttribute('src');
+  $('poster-dialog-download').disabled=true;
+}
+function setupPosterDialog(){
+  const dialog=$('poster-dialog');
+  $('poster-dialog-close').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('close',clearOrganizerPreview);
+  $('poster-dialog-download').addEventListener('click',()=>{
+    if(organizerPreviewBlob&&organizerPreviewDelegate)download(organizerPreviewBlob,organizerPreviewDelegate);
+  });
+}
+async function viewOrganizerPoster(delegate,source){
+  const dialog=$('poster-dialog'),image=$('poster-dialog-image'),status=$('poster-dialog-status');
+  clearOrganizerPreview();const version=organizerPreviewVersion;
+  $('poster-dialog-title').textContent='Poster · '+delegate.name;
+  status.textContent='Preparing poster…';
+  if(!dialog.open)dialog.showModal();
+  try{
+    const blob=await prepareOrganizerPoster(delegate,source);
+    if(version!==organizerPreviewVersion||!dialog.open)return;
+    organizerPreviewBlob=blob;organizerPreviewDelegate=delegate;organizerPreviewUrl=URL.createObjectURL(blob);
+    image.alt='Delegate poster for '+delegate.name;image.src=organizerPreviewUrl;image.hidden=false;
+    $('poster-dialog-download').disabled=false;status.textContent='';
+  }catch(error){if(version===organizerPreviewVersion&&dialog.open)status.textContent=error.message||'Unable to prepare the poster.';}
+}
+
 function delegateRow(delegate, status) {
   const row = document.createElement('tr');
   const source = `/api/admin/council/${encodeURIComponent(delegate._id)}/photo`;
@@ -349,17 +393,20 @@ function delegateRow(delegate, status) {
   button.addEventListener('click',async()=>{
     button.disabled=true;
     try{
-      if(!delegate.entryToken)Object.assign(delegate,await request('/api/admin/council/'+encodeURIComponent(delegate._id)+'/entry-pass',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}));
-      download(await delegatePoster(delegate,source),delegate);status.textContent='';
+      download(await prepareOrganizerPoster(delegate,source),delegate);status.textContent='';
     }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   });
-  action.append(button);row.append(attendance,action);return row;
+  const viewButton=document.createElement('button');viewButton.type='button';viewButton.className='secondary-btn';viewButton.textContent='View poster';viewButton.setAttribute('aria-label',`View poster for ${delegate.name}`);
+  viewButton.addEventListener('click',()=>void viewOrganizerPoster(delegate,source));
+  const actions=document.createElement('div');actions.className='grid-poster-actions';actions.append(viewButton,button);
+  action.append(actions);row.append(attendance,action);return row;
 }
 
 async function setupOrganizer() {
   document.body.classList.add('organizer-view');
   $('subtitle').textContent = 'Organizer view';
   $('organizer').hidden = false;
+  setupPosterDialog();
   const status = $('list-status');
   const list = $('delegate-list');
   const previous = $('previous-page');
