@@ -329,8 +329,17 @@ function delegateRow(delegate, status) {
   const source = `/api/admin/council/${encodeURIComponent(delegate._id)}/photo`;
   for(const key of fields){
     const cell=document.createElement(key==='name'?'th':'td');
-    if(key==='name')cell.scope='row';
-    cell.textContent=delegate[key]||'—';row.append(cell);
+    if(key==='name'){
+      cell.scope='row';
+      const identity=document.createElement('div');identity.className='grid-identity';
+      const portrait=document.createElement('span');portrait.className='grid-portrait';
+      const initials=document.createElement('span');initials.textContent=String(delegate.name||'').trim().split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase()||'—';initials.setAttribute('aria-hidden','true');
+      const picture=document.createElement('img');picture.src=source;picture.alt='';picture.loading='lazy';picture.decoding='async';picture.width=54;picture.height=60;picture.addEventListener('error',()=>{picture.hidden=true;});
+      portrait.append(initials,picture);
+      const name=document.createElement('span');name.textContent=delegate.name||'—';
+      identity.append(portrait,name);cell.append(identity);
+    }else cell.textContent=delegate[key]||'—';
+    row.append(cell);
   }
   const attendance=document.createElement('td'),badge=document.createElement('span');
   badge.className='attendance-badge '+(delegate.checkedInAt?'present':'pending');

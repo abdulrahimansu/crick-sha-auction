@@ -247,3 +247,8 @@ body.dashboard-view main{padding:clamp(10px,1.4vh,24px) 0}
 }
 @media(max-width:365px){.zone-orbit{grid-template-columns:1fr}.zone-node:nth-child(n){min-height:85px}.orbit-hub{grid-column:1}}
 @media(prefers-reduced-motion:reduce){.orbit-panel .zone-bar{transition:none}}
+
+/* Owner-only delegate thumbnails: exports continue to contain text fields only. */
+.delegate-grid .grid-identity{display:flex;align-items:center;gap:10px;min-width:150px}
+.delegate-grid .grid-portrait{display:grid;place-items:center;position:relative;flex:0 0 54px;width:54px;height:60px;overflow:hidden;border-radius:8px;background:#e1eae1;border:1px solid #c7d6c9;color:#16574b;font-size:.86rem;font-weight:800}
+.delegate-grid .grid-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 40%;background:#e1eae1}
