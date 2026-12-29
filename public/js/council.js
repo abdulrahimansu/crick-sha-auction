@@ -148,8 +148,8 @@ async function delegatePoster(delegate, source, includePhone = false) {
   canvas.width = 1080;
   const eventTop = includePhone ? 1390 : 1250;
   canvas.height = eventTop + 465;
-  const wordmark = $('kcf-wordmark');
-  try { await wordmark.decode(); } catch { throw new Error('The KCF wordmark could not be loaded for the poster.'); }
+  const wordmark = $('kcf-wordmark'),emblem=$('kcf-emblem');
+  try { await Promise.all([wordmark.decode(),emblem.decode()]); } catch { throw new Error('The KCF branding could not be loaded for the poster.'); }
   const ctx = canvas.getContext('2d');
 
   ctx.fillStyle = '#f6f0e1';
@@ -177,8 +177,10 @@ async function delegatePoster(delegate, source, includePhone = false) {
   ctx.textAlign = 'center';
   const wordmarkWidth = 330;
   const wordmarkHeight = wordmarkWidth * wordmark.naturalHeight / wordmark.naturalWidth;
-  ctx.drawImage(wordmark, (canvas.width - wordmarkWidth) / 2, 68, wordmarkWidth, wordmarkHeight);
-  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 227, 880, '650 26px system-ui', '#fcf1cf');
+  const emblemSize=148,brandGap=28,brandLeft=(canvas.width-emblemSize-wordmarkWidth-brandGap)/2,brandY=53;
+  ctx.drawImage(emblem,brandLeft,brandY,emblemSize,emblemSize);
+  ctx.drawImage(wordmark,brandLeft+emblemSize+brandGap,brandY+(emblemSize-wordmarkHeight)/2,wordmarkWidth,wordmarkHeight);
+  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 227, 880, '600 26px system-ui', '#fcf1cf');
   posterText(ctx, 'Annual Council', 540, 322, 900, '66px Georgia', '#fff9e9');
 
   const cx = 540, cy = 619, radius = 232;
@@ -213,23 +215,23 @@ async function delegatePoster(delegate, source, includePhone = false) {
   facts.forEach(([label, value], index) => {
     const x = 248 + index * 292;
     posterText(ctx, label, x, 1135, 250, '700 23px system-ui', '#7b5419');
-    posterText(ctx, value, x, 1194, 250, '650 32px system-ui', '#10392d');
+    posterText(ctx, value, x, 1194, 250, '600 32px system-ui', '#10392d');
   });
   if (includePhone) {
     posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', '#7b5419');
-    posterText(ctx, delegate.phone, 540, 1346, 760, '650 32px system-ui', '#10392d');
+    posterText(ctx, delegate.phone, 540, 1346, 760, '600 32px system-ui', '#10392d');
   }
   ctx.fillStyle = '#e8e6d6';
   ctx.fillRect(110, eventTop, 860, 360);
   posterText(ctx, 'DATE', 370, eventTop + 48, 420, '700 21px system-ui', '#7b5419');
-  posterText(ctx, councilEvent.date || 'To be confirmed', 370, eventTop + 87, 420, '650 32px system-ui', '#10392d');
+  posterText(ctx, councilEvent.date || 'To be confirmed', 370, eventTop + 87, 420, '600 32px system-ui', '#10392d');
   posterText(ctx, 'TIME', 370, eventTop + 139, 420, '700 21px system-ui', '#7b5419');
-  posterText(ctx, councilEvent.time || 'To be confirmed', 370, eventTop + 178, 420, '650 32px system-ui', '#10392d');
+  posterText(ctx, councilEvent.time || 'To be confirmed', 370, eventTop + 178, 420, '600 32px system-ui', '#10392d');
   posterText(ctx, 'VENUE', 370, eventTop + 230, 420, '700 21px system-ui', '#7b5419');
-  posterText(ctx, councilEvent.venue || 'To be confirmed', 370, eventTop + 269, 420, '650 32px system-ui', '#10392d');
+  posterText(ctx, councilEvent.venue || 'To be confirmed', 370, eventTop + 269, 420, '600 32px system-ui', '#10392d');
   await loadQr();
   drawEntryQr(ctx,delegate.entryToken,638,eventTop+18,308);
-  posterText(ctx,'SCAN AT RECEPTION',792,eventTop+350,310,'750 18px system-ui','#10392d');
+  posterText(ctx,'SCAN AT RECEPTION',792,eventTop+350,310,'700 18px system-ui','#10392d');
 
   const footer = canvas.height - 81;
   ctx.fillStyle = '#175443';
@@ -248,16 +250,39 @@ async function delegatePoster(delegate, source, includePhone = false) {
   return result;
 }
 
-function download(blob, delegate) {
+function download(blob, delegate, extension='png') {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   const safeName = delegate.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-  link.download = `annual-council-${safeName || 'delegate'}.png`;
+  link.download = `annual-council-${safeName || 'delegate'}.${extension}`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function downloadPosterPdf(blob,delegate){
+  const {posterPdf}=await import('./council-pdf.js?v=1');
+  download(await posterPdf(blob),delegate,'pdf');
+}
+async function exportDelegatePdf(participatedOnly,button,status){
+  button.disabled=true;status.textContent='Preparing PDF report…';
+  try{
+    const all=[];let cursor;const seen=new Set();
+    do{
+      const query=cursor?'?after='+encodeURIComponent(cursor):'';
+      const result=await request('/api/admin/council'+query);
+      all.push(...result.items);
+      cursor=result.next;
+      if(cursor&&seen.has(cursor))throw new Error('Unable to finish loading the delegate list.');
+      if(cursor)seen.add(cursor);
+    }while(cursor);
+    const rows=all.filter(row=>!participatedOnly||row.checkedInAt);
+    rows.sort((a,b)=>['zone','sector','unit','name'].map(k=>String(a[k]||'').localeCompare(String(b[k]||''))).find(n=>n!==0)||0);
+    const {delegateReportPdf}=await import('./council-pdf.js?v=1');
+    const pdf=await delegateReportPdf(rows,$('kcf-emblem'),participatedOnly);
+    download(pdf,{name:participatedOnly?'participants':'registered-delegates'},'pdf');status.textContent='';
+  }catch(error){status.textContent=error.message||'Unable to export PDF.';}finally{button.disabled=false;}
+}
 function setupRegistration() {
   $('registration').hidden = false;
   const form = $('delegate-form');
@@ -330,6 +355,13 @@ function setupRegistration() {
       downloadPoster.disabled = false;
     }
   });
+  const pdfButton=$('download-poster-pdf');
+  pdfButton.addEventListener('click',async()=>{
+    pdfButton.disabled=true;
+    try{await downloadPosterPdf(await delegatePoster(delegate,photo,phoneOption.checked),delegate);posterStatus.textContent='';}
+    catch(error){posterStatus.textContent=error.message||'Unable to create PDF.';}
+    finally{pdfButton.disabled=false;}
+  });
 }
 
 async function prepareOrganizerPoster(delegate,source){
@@ -344,6 +376,7 @@ function clearOrganizerPreview(){
   organizerPreviewUrl=organizerPreviewBlob=organizerPreviewDelegate=undefined;
   const image=$('poster-dialog-image');image.hidden=true;image.removeAttribute('src');
   $('poster-dialog-download').disabled=true;
+  $('poster-dialog-pdf').disabled=true;
 }
 function setupPosterDialog(){
   const dialog=$('poster-dialog');
@@ -351,6 +384,15 @@ function setupPosterDialog(){
   dialog.addEventListener('close',clearOrganizerPreview);
   $('poster-dialog-download').addEventListener('click',()=>{
     if(organizerPreviewBlob&&organizerPreviewDelegate)download(organizerPreviewBlob,organizerPreviewDelegate);
+  });
+  const pdfButton=$('poster-dialog-pdf');
+  pdfButton.addEventListener('click',async()=>{
+    if(!organizerPreviewBlob||!organizerPreviewDelegate)return;
+    const version=organizerPreviewVersion,blob=organizerPreviewBlob,delegate=organizerPreviewDelegate;
+    pdfButton.disabled=true;
+    try{await downloadPosterPdf(blob,delegate);}
+    catch(error){if(version===organizerPreviewVersion)$('poster-dialog-status').textContent=error.message;}
+    finally{if(version===organizerPreviewVersion)pdfButton.disabled=false;}
   });
 }
 async function viewOrganizerPoster(delegate,source){
@@ -364,7 +406,7 @@ async function viewOrganizerPoster(delegate,source){
     if(version!==organizerPreviewVersion||!dialog.open)return;
     organizerPreviewBlob=blob;organizerPreviewDelegate=delegate;organizerPreviewUrl=URL.createObjectURL(blob);
     image.alt='Delegate poster for '+delegate.name;image.src=organizerPreviewUrl;image.hidden=false;
-    $('poster-dialog-download').disabled=false;status.textContent='';
+    $('poster-dialog-download').disabled=false;$('poster-dialog-pdf').disabled=false;status.textContent='';
   }catch(error){if(version===organizerPreviewVersion&&dialog.open)status.textContent=error.message||'Unable to prepare the poster.';}
 }
 
@@ -449,6 +491,9 @@ async function setupOrganizer() {
     $('qr-panel').hidden = false;
     $('delegate-grid').hidden = false;
     $('delegate-export').hidden = false;
+    for(const [id,participants] of [['export-registered-pdf',false],['export-participants-pdf',true]]){
+      const button=$(id);button.addEventListener('click',()=>void exportDelegatePdf(participants,button,status));
+    }
     $('pagination').hidden = false;
     previous.disabled = true;
     next.disabled = !nextCursor;

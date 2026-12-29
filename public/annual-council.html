@@ -6,13 +6,13 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#123c36">
   <title>KCF Oman National Committee · Annual Council</title>
-  <link rel="stylesheet" href="/css/council.css?v=poster-preview-1">
-  <script type="module" src="/js/council.js?v=poster-preview-1"></script>
+  <link rel="stylesheet" href="/css/council.css?v=official-emblem-1">
+  <script type="module" src="/js/council.js?v=official-emblem-1"></script>
 </head>
 <body>
   <main>
     <header class="masthead">
-      <img class="kcf-brand" id="kcf-wordmark" src="/images/council-kcf-wordmark.png" alt="KCF" width="1054" height="355">
+      <div class="council-brand"><img class="kcf-emblem" id="kcf-emblem" src="/images/council-kcf-emblem.png" alt="Karnataka Cultural Foundation official emblem" width="760" height="760"><img class="kcf-brand" id="kcf-wordmark" src="/images/council-kcf-wordmark.png" alt="KCF" width="1054" height="355"></div>
       <p class="committee">Oman National Committee</p>
       <h1>Annual Council</h1>
       <p id="subtitle">Delegate registration</p>
@@ -47,7 +47,7 @@
       <img id="poster-preview" class="poster" alt="Your Annual Council delegate poster" hidden>
       <div class="actions">
         <label class="option"><input id="poster-phone" type="checkbox"> Include phone on poster</label>
-        <button type="button" id="download-poster">Download poster</button>
+        <button type="button" id="download-poster">Download poster</button><button type="button" class="secondary-btn" id="download-poster-pdf">Download PDF</button>
       </div>
       <p id="poster-status" role="status"></p>
     </section>
@@ -74,14 +74,14 @@
       <p id="list-status" role="status"></p>
       <div id="delegate-export" class="export-toolbar" hidden>
         <div><h3>Delegate report</h3><p>Export all rows, without photographs.</p></div>
-        <div class="actions"><a class="council-link" href="/api/admin/council/export?scope=all" download>Export all registered (CSV)</a><a class="council-link primary" href="/api/admin/council/export?scope=participated" download>Export participants (CSV)</a></div>
+        <div class="actions"><a class="council-link" href="/api/admin/council/export?scope=all" download>Export all registered (CSV)</a><a class="council-link primary" href="/api/admin/council/export?scope=participated" download>Export participants (CSV)</a><button type="button" class="secondary-btn" id="export-registered-pdf">All registered (PDF)</button><button type="button" class="secondary-btn" id="export-participants-pdf">Participants (PDF)</button></div>
       </div>
       <div class="delegate-grid" id="delegate-grid" hidden><table><thead><tr><th>Delegate</th><th>Zone</th><th>Sector</th><th>Unit</th><th>Phone</th><th>Attendance</th><th>Poster</th></tr></thead><tbody id="delegate-list"></tbody></table></div>
       <dialog id="poster-dialog" class="poster-dialog" aria-labelledby="poster-dialog-title">
         <div class="poster-dialog-head"><h2 id="poster-dialog-title">Delegate poster</h2><button type="button" id="poster-dialog-close" class="secondary-btn">Close</button></div>
         <p id="poster-dialog-status" role="status"></p>
         <img id="poster-dialog-image" alt="Delegate poster preview" hidden>
-        <div class="poster-dialog-actions"><button type="button" id="poster-dialog-download" disabled>Download poster</button></div>
+        <div class="poster-dialog-actions"><button type="button" id="poster-dialog-download" disabled>Download poster</button><button type="button" class="secondary-btn" id="poster-dialog-pdf" disabled>Download PDF</button></div>
       </dialog>
       <div class="actions" id="pagination" hidden>
         <button type="button" id="previous-page">Previous page</button>
@@ -106,7 +106,7 @@
       </div>
     </section>
     <section id="attendance-screen" class="attendance-screen" hidden>
-      <header class="attendance-head"><img src="/images/council-kcf-wordmark.png" alt="KCF Oman" width="1054" height="355"><div><p>OMAN NATIONAL COMMITTEE</p><h1>Annual Council</h1><span>15 January 2027 · Crowne Plaza</span></div><div class="screen-tools"><span class="live-badge"><span class="live-dot"></span><span id="live-label">CONNECTING</span></span><button id="fullscreen" class="screen-button" type="button">Full screen</button></div></header>
+      <header class="attendance-head"><div class="attendance-brand"><img class="kcf-emblem" src="/images/council-kcf-emblem.png" alt="Karnataka Cultural Foundation official emblem" width="760" height="760"><img class="attendance-wordmark" src="/images/council-kcf-wordmark.png" alt="KCF Oman" width="1054" height="355"></div><div><p>OMAN NATIONAL COMMITTEE</p><h1>Annual Council</h1><span>15 January 2027 · Crowne Plaza</span></div><div class="screen-tools"><span class="live-badge"><span class="live-dot"></span><span id="live-label">CONNECTING</span></span><button id="fullscreen" class="screen-button" type="button">Full screen</button></div></header>
       <div class="screen-heading"><p>LIVE ATTENDANCE</p><h2>Delegate participation</h2></div>
       <div class="screen-metrics">
         <article class="screen-card registered"><span class="screen-label">TOTAL REGISTERED</span><strong id="screen-registered">—</strong><span class="screen-card-detail">Registered delegates</span></article>

@@ -262,3 +262,17 @@ body.dashboard-view main{padding:clamp(10px,1.4vh,24px) 0}
 .poster-dialog-head button{flex-shrink:0}
 #poster-dialog-image{display:block;max-width:100%;max-height:68vh;width:auto;height:auto;margin:12px auto;border:1px solid #d9ded3;border-radius:5px;object-fit:contain}
 .poster-dialog-actions{display:flex;justify-content:center;margin-top:8px}
+
+/* Official emblem pairs with the rounded KCF wordmark; retain natural proportions. */
+.council-brand,.attendance-brand{display:flex;align-items:center;gap:clamp(10px,1.4vw,20px);flex-shrink:0}
+.masthead .council-brand .kcf-emblem{width:clamp(78px,13vw,112px);height:auto;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:14px}
+.masthead .council-brand .kcf-brand{width:clamp(115px,25vw,205px);height:auto}
+body.reception-view .masthead .council-brand{gap:8px}
+body.reception-view .masthead .council-brand .kcf-emblem{width:52px;border-radius:8px}
+body.reception-view .masthead .council-brand .kcf-brand{width:88px}
+.attendance-head .attendance-brand .kcf-emblem{width:clamp(62px,7vh,92px);height:auto;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:12px}
+.attendance-head .attendance-brand .attendance-wordmark{width:clamp(90px,10vw,155px);height:auto}
+.attendance-head .attendance-brand{gap:12px}
+.attendance-head>div:nth-child(2){flex:1;min-width:0}
+.poster-dialog-actions{gap:9px;flex-wrap:wrap}
+@media(max-width:600px){.attendance-head .attendance-brand{gap:8px}.attendance-head .attendance-brand .kcf-emblem{width:56px}.attendance-head .attendance-brand .attendance-wordmark{width:84px}.attendance-head>div:nth-child(2){min-width:140px}}
