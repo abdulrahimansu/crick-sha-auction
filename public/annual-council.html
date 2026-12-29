@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#123c36">
   <title>KCF Oman National Committee · Annual Council</title>
-  <link rel="stylesheet" href="/css/council.css?v=entry-3">
-  <script type="module" src="/js/council.js?v=entry-2"></script>
+  <link rel="stylesheet" href="/css/council.css?v=orbit-1">
+  <script type="module" src="/js/council.js?v=orbit-1"></script>
 </head>
 <body>
   <main>
@@ -106,11 +106,18 @@
         <article class="screen-card registered"><span class="screen-label">TOTAL REGISTERED</span><strong id="screen-registered">—</strong><span class="screen-card-detail">Registered delegates</span></article>
         <article class="screen-card participated"><span class="screen-label">TOTAL PARTICIPATED</span><strong id="screen-participated">—</strong><span class="screen-card-detail">Checked in at reception</span></article>
       </div>
-      <div class="screen-progress"><div class="screen-progress-top"><div><span>Attendance</span><strong id="screen-percent">—</strong></div><div class="remaining"><span>Yet to arrive</span><strong id="screen-remaining">—</strong></div></div><div class="screen-track" role="progressbar" aria-label="Attendance percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="screen-track"><div id="screen-bar"></div></div></div>
-      <section class="zone-panel" aria-labelledby="zone-heading">
-        <div class="zone-head"><h2 id="zone-heading">Zone-wise attendance</h2><div class="zone-legend"><span><i class="zone-key registered-key"></i>Registered</span><span><i class="zone-key participated-key"></i>Participated</span></div></div>
-        <div id="zone-chart" class="zone-chart" aria-label="Registered and participated delegates by zone"></div>
-        <p id="zone-note" class="zone-note" hidden>Other / unassigned includes older registrations with a non-matching zone name.</p>
+      <section class="zone-panel orbit-panel" aria-labelledby="zone-heading">
+        <div class="zone-head"><h2 id="zone-heading">Zone-wise attendance</h2><div class="zone-legend"><span><strong>Participated</strong> / Registered</span></div></div>
+        <div class="zone-orbit">
+          <div class="orbit-hub">
+            <div class="orbit-ring" role="progressbar" aria-label="Overall attendance percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="screen-track">
+              <div id="screen-bar" class="orbit-fill"></div>
+              <div class="orbit-center"><span>OVERALL ATTENDANCE</span><strong id="screen-percent">—</strong><div class="orbit-remaining"><strong id="screen-remaining">—</strong> yet to arrive</div></div>
+            </div>
+          </div>
+          <div id="zone-chart" class="zone-chart" aria-label="Registered and participated delegates by zone"></div>
+        </div>
+        <p id="zone-note" class="zone-note" hidden></p>
       </section>
       <footer class="screen-footer"><span>Reception check-in · Live database</span><span id="screen-updated">Waiting for live data…</span></footer>
     </section>

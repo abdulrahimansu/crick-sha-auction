@@ -539,23 +539,28 @@ async function setupReceptionPage(){
 }
 
 function renderZoneChart(zones,format){
-  const chart=$('zone-chart');
-  const scale=Math.max(1,...zones.map(zone=>Math.max(zone.registered,zone.participated)));
-  const fragment=document.createDocumentFragment();
+  const chart=$('zone-chart'),fragment=document.createDocumentFragment();
+  let other;
   for(const zone of zones){
-    const row=document.createElement('div');row.className='zone-row';
-    const name=document.createElement('span');name.className='zone-name';name.textContent=zone.zone;row.append(name);
-    const pair=document.createElement('div');pair.className='zone-pair';
-    for(const [key,label] of [['registered','Registered'],['participated','Participated']]){
-      const barRow=document.createElement('div');barRow.className='zone-bar-row';
-      barRow.setAttribute('aria-label',zone.zone+' '+label+': '+format.format(zone[key]));
-      const track=document.createElement('div');track.className='zone-track';
-      const bar=document.createElement('div');bar.className='zone-bar '+key;bar.style.width=(zone[key]*100/scale)+'%';track.append(bar);
-      const number=document.createElement('strong');number.className='zone-count '+key;number.textContent=format.format(zone[key]);barRow.append(track,number);pair.append(barRow);
-    }
-    row.append(pair);fragment.append(row);
+    if(zone.zone==='Other / unassigned'){other=zone;continue;}
+    const rate=zone.registered?Math.min(100,Math.round(zone.participated*100/zone.registered)):0;
+    const node=document.createElement('article');node.className='zone-node';
+    node.setAttribute('aria-label',zone.zone+': '+format.format(zone.participated)+' participated out of '+format.format(zone.registered)+' registered');
+    const head=document.createElement('div');head.className='zone-node-head';
+    const name=document.createElement('h3');name.className='zone-name';name.textContent=zone.zone;
+    const percentage=document.createElement('span');percentage.className='zone-rate';percentage.textContent=rate+'%';head.append(name,percentage);
+    const line=document.createElement('div');line.className='zone-line';
+    const track=document.createElement('div');track.className='zone-track';track.setAttribute('role','progressbar');
+    track.setAttribute('aria-label',zone.zone+' attendance percentage');track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.setAttribute('aria-valuenow',String(rate));
+    const bar=document.createElement('div');bar.className='zone-bar';bar.style.width=rate+'%';track.append(bar);
+    const count=document.createElement('div');count.className='zone-count';
+    const participated=document.createElement('strong');participated.textContent=format.format(zone.participated);
+    const registered=document.createElement('span');registered.textContent='/ '+format.format(zone.registered);
+    count.append(participated,registered);line.append(track,count);node.append(head,line);fragment.append(node);
   }
-  chart.replaceChildren(fragment);$('zone-note').hidden=!zones.some(z=>z.zone==='Other / unassigned');
+  chart.replaceChildren(fragment);
+  const note=$('zone-note');note.hidden=!other;
+  if(other)note.textContent='Other / unassigned: '+format.format(other.participated)+' / '+format.format(other.registered)+' · Older registrations with a non-matching zone name.';
 }
 function setupAttendanceScreen(){
   document.body.classList.add('dashboard-view');$('attendance-screen').hidden=false;
@@ -572,7 +577,7 @@ function setupAttendanceScreen(){
       const r=totals.registered,p=totals.participated,percent=r?Math.min(100,Math.round(100*p/r)):0;
       $('screen-registered').textContent=format.format(r);$('screen-participated').textContent=format.format(p);
       $('screen-remaining').textContent=format.format(Math.max(0,r-p));$('screen-percent').textContent=percent+'%';
-      $('screen-bar').style.width=percent+'%';$('screen-track').setAttribute('aria-valuenow',String(percent));
+      $('screen-bar').style.setProperty('--attendance',percent+'%');$('screen-track').setAttribute('aria-valuenow',String(percent));
       $('live-label').textContent='LIVE';display.classList.remove('stale');$('screen-updated').textContent='Updated '+omanTime(totals.updatedAt)+' Oman time';
     }catch{$('live-label').textContent='RECONNECTING';display.classList.add('stale');$('screen-updated').textContent='Connection interrupted · showing last available counts';}finally{loading=false;}
   }

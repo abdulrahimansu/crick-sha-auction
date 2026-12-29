@@ -179,3 +179,71 @@ body.dashboard-view main{padding:clamp(10px,1.4vh,24px) 0}
   .zone-bar-row{min-height:clamp(12px,1.45vh,16px)}
   .zone-count{font-size:clamp(12px,1.5vh,16px)}
 }
+
+/* Orbit presentation: six single-progress zone panels around the overall ring. */
+.orbit-panel{display:flex;flex-direction:column;gap:8px;padding:clamp(13px,1.6vw,24px);background:radial-gradient(ellipse at 50% 50%,#224e3d80 0%,#15382e 55%,#102f27 100%);overflow:hidden}
+.orbit-panel .zone-head{margin:0;padding-bottom:8px}
+.orbit-panel .zone-legend{font-size:clamp(12px,1.1vw,16px);color:#c6d3c2}
+.orbit-panel .zone-legend strong{color:#f6df9a}
+.zone-orbit{flex:1;min-height:0;position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,.85fr) minmax(0,1fr);grid-template-rows:repeat(3,minmax(100px,1fr));gap:12px clamp(26px,4vw,65px);padding:12px clamp(4px,1vw,16px)}
+.orbit-hub{grid-column:2;grid-row:1 / 4;display:grid;place-items:center;position:relative;z-index:2;min-width:0}
+.orbit-ring{--ring-size:min(100%,280px);position:relative;width:var(--ring-size);aspect-ratio:1;display:grid;place-items:center;isolation:isolate}
+.orbit-ring::before{content:"";position:absolute;inset:-12px;border-radius:50%;border:1px dashed #b9d2a68a;box-shadow:0 0 35px #89d5a321;z-index:-1}
+.orbit-fill{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -90deg,#e6cf89 0%,#91d99f var(--attendance,0%),#284d3e var(--attendance,0%),#284d3e 100%);box-shadow:0 0 45px #84c6912e}
+.orbit-center{position:absolute;inset:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;border:1px solid #95b18b45;border-radius:50%;background:radial-gradient(circle at 50% 25%,#234e3b,#0e3027 70%);color:#fdf7e4}
+.orbit-center>span{font-size:clamp(10px,1.03vw,15px);letter-spacing:.1em;font-weight:800;color:#e6cf89;line-height:1.2}
+.orbit-center>strong{font-size:clamp(45px,5.6vw,87px);font-weight:850;letter-spacing:-.06em;line-height:1.05;font-variant-numeric:tabular-nums}
+.orbit-remaining{color:#bdcebc;font-size:clamp(11px,1vw,15px);font-weight:600}
+.orbit-remaining strong{color:#fdf5db}
+.orbit-panel .zone-chart{display:contents}
+.zone-node{--accent:#e9ce81;--tint:#685a35;position:relative;z-index:1;display:flex;flex-direction:column;justify-content:center;gap:clamp(9px,1.4vh,17px);min-width:0;padding:clamp(12px,1.4vw,20px);border:1px solid var(--accent);border-radius:20px;background:linear-gradient(125deg,var(--tint),#16392e 83%);box-shadow:0 7px 17px #061b153d}
+.zone-node:nth-child(1){grid-column:1;grid-row:1;--accent:#f0ce75;--tint:#61502a;margin-left:13%}
+.zone-node:nth-child(2){grid-column:1;grid-row:2;--accent:#81dadd;--tint:#265c60}
+.zone-node:nth-child(3){grid-column:1;grid-row:3;--accent:#91dfa3;--tint:#2c5c3d;margin-left:13%}
+.zone-node:nth-child(4){grid-column:3;grid-row:1;--accent:#d9b0f0;--tint:#59416a;margin-right:13%}
+.zone-node:nth-child(5){grid-column:3;grid-row:2;--accent:#a8c9ff;--tint:#354f74}
+.zone-node:nth-child(6){grid-column:3;grid-row:3;--accent:#ffb39c;--tint:#694639;margin-right:13%}
+.zone-node::after{content:"";position:absolute;top:50%;width:clamp(30px,6vw,90px);height:0;border-top:1px dashed var(--accent);opacity:.55;pointer-events:none;z-index:-1}
+.zone-node:nth-child(-n+3)::after{left:100%;transform-origin:left}
+.zone-node:nth-child(n+4)::after{right:100%;transform-origin:right}
+.zone-node:nth-child(1)::after{transform:rotate(30deg)}
+.zone-node:nth-child(3)::after{transform:rotate(-30deg)}
+.zone-node:nth-child(4)::after{transform:rotate(-30deg)}
+.zone-node:nth-child(6)::after{transform:rotate(30deg)}
+.zone-node-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.orbit-panel .zone-name{font:750 clamp(18px,2vw,30px)/1.1 system-ui,sans-serif;color:#fff8e8}
+.zone-rate{font-size:clamp(12px,1.2vw,17px);font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums}
+.zone-line{display:flex;gap:10px;align-items:center;min-width:0}
+.orbit-panel .zone-track{flex:1;height:clamp(8px,1.2vh,13px);border-radius:20px;background:#071f19a8;min-width:20px}
+.orbit-panel .zone-bar{background:var(--accent);height:100%;border-radius:20px}
+.orbit-panel .zone-count{display:flex;align-items:baseline;gap:5px;white-space:nowrap;line-height:1;font-variant-numeric:tabular-nums;color:#e1e7dd}
+.orbit-panel .zone-count strong{font-size:clamp(24px,2.6vw,38px);font-weight:850;color:var(--accent);letter-spacing:-.04em}
+.orbit-panel .zone-count span{font-size:clamp(15px,1.55vw,22px);font-weight:650}
+.orbit-panel .zone-note{color:#d5c8a2;margin:0;font-size:clamp(10px,.85vw,12px)}
+@media(min-width:800px) and (max-height:850px){
+  .attendance-screen{gap:8px}
+  .screen-card{min-height:100px;padding:10px 18px}
+  .screen-card strong{font-size:clamp(46px,7.8vh,79px)}
+  .screen-heading h2{font-size:26px}
+  .attendance-head img{width:122px}
+  .zone-orbit{grid-template-rows:repeat(3,minmax(85px,1fr));padding:6px 8px;gap:9px clamp(20px,3.3vw,55px)}
+  .orbit-ring{--ring-size:min(100%,235px)}
+  .zone-node{padding:10px 14px;gap:8px;border-radius:15px}
+  .orbit-panel .zone-name{font-size:clamp(17px,1.65vw,24px)}
+  .orbit-panel .zone-count strong{font-size:clamp(22px,2.2vw,32px)}
+}
+@media(max-width:799px){
+  .zone-orbit{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto;gap:10px;padding:8px 0 2px}
+  .orbit-hub{grid-column:1/-1;grid-row:1;padding:10px 0}
+  .orbit-ring{--ring-size:min(75%,225px)}
+  .orbit-center>strong{font-size:58px}
+  .zone-node:nth-child(n){grid-column:auto;grid-row:auto;margin:0;min-height:100px;padding:12px;border-radius:14px}
+  .zone-node::after{display:none}
+  .zone-line{gap:6px}
+  .orbit-panel .zone-name{font-size:clamp(16px,4vw,22px)}
+  .orbit-panel .zone-count strong{font-size:clamp(20px,5vw,29px)}
+  .orbit-panel .zone-count span{font-size:clamp(13px,3vw,18px)}
+  .orbit-panel .zone-head{align-items:baseline}
+}
+@media(max-width:365px){.zone-orbit{grid-template-columns:1fr}.zone-node:nth-child(n){min-height:85px}.orbit-hub{grid-column:1}}
+@media(prefers-reduced-motion:reduce){.orbit-panel .zone-bar{transition:none}}
