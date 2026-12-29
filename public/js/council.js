@@ -264,24 +264,43 @@ async function downloadPosterPdf(blob,delegate){
   const {posterPdf}=await import('./council-pdf.js?v=1');
   download(await posterPdf(blob),delegate,'pdf');
 }
+async function allOrganizerDelegates(){
+  const all=[];let cursor;const seen=new Set();
+  do{
+    const query=cursor?'?after='+encodeURIComponent(cursor):'';
+    const result=await request('/api/admin/council'+query);
+    all.push(...result.items);
+    cursor=result.next;
+    if(cursor&&seen.has(cursor))throw new Error('Unable to finish loading the delegate list.');
+    if(cursor)seen.add(cursor);
+  }while(cursor);
+  return all.sort((a,b)=>['zone','sector','unit','name'].map(k=>String(a[k]||'').localeCompare(String(b[k]||''))).find(n=>n!==0)||0);
+}
 async function exportDelegatePdf(participatedOnly,button,status){
   button.disabled=true;status.textContent='Preparing PDF report…';
   try{
-    const all=[];let cursor;const seen=new Set();
-    do{
-      const query=cursor?'?after='+encodeURIComponent(cursor):'';
-      const result=await request('/api/admin/council'+query);
-      all.push(...result.items);
-      cursor=result.next;
-      if(cursor&&seen.has(cursor))throw new Error('Unable to finish loading the delegate list.');
-      if(cursor)seen.add(cursor);
-    }while(cursor);
-    const rows=all.filter(row=>!participatedOnly||row.checkedInAt);
-    rows.sort((a,b)=>['zone','sector','unit','name'].map(k=>String(a[k]||'').localeCompare(String(b[k]||''))).find(n=>n!==0)||0);
+    const rows=(await allOrganizerDelegates()).filter(row=>!participatedOnly||row.checkedInAt);
     const {delegateReportPdf}=await import('./council-pdf.js?v=1');
     const pdf=await delegateReportPdf(rows,$('kcf-emblem'),participatedOnly);
     download(pdf,{name:participatedOnly?'participants':'registered-delegates'},'pdf');status.textContent='';
   }catch(error){status.textContent=error.message||'Unable to export PDF.';}finally{button.disabled=false;}
+}
+async function exportAllBadges(button,status){
+  if(button.disabled)return;
+  button.disabled=true;status.textContent='Loading all delegate registrations…';
+  try{
+    const rows=await allOrganizerDelegates();
+    if(!rows.length){status.textContent='No delegates have registered yet.';return;}
+    const {badgeBatchPdf}=await import('./council-pdf.js?v=2');
+    const pdf=await badgeBatchPdf(rows.length,async(index)=>{
+      const delegate=rows[index];
+      try{return await prepareOrganizerPoster(delegate,'/api/admin/council/'+encodeURIComponent(delegate._id)+'/photo');}
+      catch(error){throw new Error('Badge '+(index+1)+' of '+rows.length+' ('+delegate.name+') could not be generated: '+error.message+'. No incomplete print file was downloaded.');}
+    },(done,total)=>{status.textContent='Preparing badge '+done+' of '+total+'… Keep this page open.';});
+    download(pdf,{name:'all-delegate-badges-90x140mm'},'pdf');
+    status.textContent=rows.length+' badges prepared. Send the PDF to the print shop and print at Actual size (100%).';
+  }catch(error){status.textContent=error.message||'Unable to prepare badge PDF.';}
+  finally{button.disabled=false;}
 }
 function setupRegistration() {
   $('registration').hidden = false;
@@ -491,6 +510,8 @@ async function setupOrganizer() {
     $('qr-panel').hidden = false;
     $('delegate-grid').hidden = false;
     $('delegate-export').hidden = false;
+    $('bulk-print-panel').hidden=false;
+    const badgeButton=$('download-all-badges');badgeButton.addEventListener('click',()=>void exportAllBadges(badgeButton,$('badge-export-status')));
     for(const [id,participants] of [['export-registered-pdf',false],['export-participants-pdf',true]]){
       const button=$(id);button.addEventListener('click',()=>void exportDelegatePdf(participants,button,status));
     }

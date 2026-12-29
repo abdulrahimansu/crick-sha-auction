@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#123c36">
   <title>KCF Oman National Committee · Annual Council</title>
   <link rel="stylesheet" href="/css/council.css?v=official-emblem-1">
-  <script type="module" src="/js/council.js?v=official-emblem-1"></script>
+  <script type="module" src="/js/council.js?v=badge-print-1"></script>
 </head>
 <body>
   <main>
@@ -75,6 +75,11 @@
       <div id="delegate-export" class="export-toolbar" hidden>
         <div><h3>Delegate report</h3><p>Export all rows, without photographs.</p></div>
         <div class="actions"><a class="council-link" href="/api/admin/council/export?scope=all" download>Export all registered (CSV)</a><a class="council-link primary" href="/api/admin/council/export?scope=participated" download>Export participants (CSV)</a><button type="button" class="secondary-btn" id="export-registered-pdf">All registered (PDF)</button><button type="button" class="secondary-btn" id="export-participants-pdf">Participants (PDF)</button></div>
+      </div>
+      <div class="export-toolbar" id="bulk-print-panel" hidden>
+        <div><h3>Print all delegate badges</h3><p>90 × 140 mm · Actual-size PDF · One badge per page · All registered delegates</p></div>
+        <button type="button" id="download-all-badges">Download all badges (PDF)</button>
+        <p id="badge-export-status" role="status" style="flex-basis:100%;margin:0"></p>
       </div>
       <div class="delegate-grid" id="delegate-grid" hidden><table><thead><tr><th>Delegate</th><th>Zone</th><th>Sector</th><th>Unit</th><th>Phone</th><th>Attendance</th><th>Poster</th></tr></thead><tbody id="delegate-list"></tbody></table></div>
       <dialog id="poster-dialog" class="poster-dialog" aria-labelledby="poster-dialog-title">

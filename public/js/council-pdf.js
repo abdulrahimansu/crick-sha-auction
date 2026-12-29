@@ -1,20 +1,12 @@
 // Council-only print PDFs; artwork is rendered at print resolution and embedded
 // locally. No photographs are requested for the aggregate delegate reports.
 const encoder = new TextEncoder();
-const concat = chunks => {
-  const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-  return bytes;
-};
 const jpeg = canvas => new Promise((resolve,reject)=>canvas.toBlob(async blob=>{
   try { if(!blob)throw new Error('Unable to create the PDF page.');resolve(new Uint8Array(await blob.arrayBuffer())); }
   catch(error){reject(error);}
 },'image/jpeg',.96));
-export async function pdfFromCanvases(pages,landscape=false) {
+function pdfFromImages(pages,ptW,ptH) {
   if(!pages.length)throw new Error('No pages to export.');
-  const images=await Promise.all(pages.map(jpeg));
-  const ptW=landscape?841.89:595.28,ptH=landscape?595.28:841.89;
   const chunks=[],offsets=[];let length=0;
   const push=value=>{const chunk=typeof value==='string'?encoder.encode(value):value;chunks.push(chunk);length+=chunk.length;};
   const obj=(id,body)=>{offsets[id]=length;push(id+' 0 obj\n');push(body);push('\nendobj\n');};
@@ -25,13 +17,44 @@ export async function pdfFromCanvases(pages,landscape=false) {
     obj(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+ptW+' '+ptH+'] /Resources << /XObject << /Im'+i+' '+(id+2)+' 0 R >> >> /Contents '+(id+1)+' 0 R >>');
     const stream='q '+ptW+' 0 0 '+ptH+' 0 0 cm /Im'+i+' Do Q';
     obj(id+1,'<< /Length '+encoder.encode(stream).length+' >>\nstream\n'+stream+'\nendstream');
-    offsets[id+2]=length;push((id+2)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+page.width+' /Height '+page.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+images[i].length+' >>\nstream\n');push(images[i]);push('\nendstream\nendobj\n');
+    offsets[id+2]=length;push((id+2)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+page.width+' /Height '+page.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+page.bytes.length+' >>\nstream\n');push(page.bytes);push('\nendstream\nendobj\n');
   });
   const count=3+pages.length*3,xref=length;
   push('xref\n0 '+count+'\n0000000000 65535 f \n');
   for(let id=1;id<count;id++)push(String(offsets[id]).padStart(10,'0')+' 00000 n \n');
   push('trailer\n<< /Size '+count+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
-  return new Blob([concat(chunks)],{type:'application/pdf'});
+  return new Blob(chunks,{type:'application/pdf'});
+}
+export async function pdfFromCanvases(pages,landscape=false) {
+  const images=await Promise.all(pages.map(async canvas=>({width:canvas.width,height:canvas.height,bytes:await jpeg(canvas)})));
+  return pdfFromImages(images,landscape?841.89:595.28,landscape?595.28:841.89);
+}
+// 90 x 140 mm trim size at ~300 dpi, one delegate per page. A narrow
+// white safety margin keeps all existing artwork and the QR clear of trimming.
+const BADGE_W=1063,BADGE_H=1654,BADGE_SAFE=24;
+async function badgeImage(poster){
+  let image,url;
+  try{
+    if(typeof createImageBitmap==='function')image=await createImageBitmap(poster);
+    else{url=URL.createObjectURL(poster);image=new Image();image.src=url;await image.decode();}
+    const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height;
+    const canvas=document.createElement('canvas');canvas.width=BADGE_W;canvas.height=BADGE_H;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,BADGE_W,BADGE_H);
+    const scale=Math.min((BADGE_W-2*BADGE_SAFE)/w,(BADGE_H-2*BADGE_SAFE)/h);
+    ctx.drawImage(image,(BADGE_W-w*scale)/2,(BADGE_H-h*scale)/2,w*scale,h*scale);
+    const bytes=await jpeg(canvas);canvas.width=canvas.height=1;
+    return {width:BADGE_W,height:BADGE_H,bytes};
+  }finally{image?.close?.();if(url)URL.revokeObjectURL(url);}
+}
+export async function badgeBatchPdf(count,makePoster,onProgress=()=>{}){
+  if(!Number.isInteger(count)||count<1)throw new Error('No delegates to print.');
+  const pages=[];
+  for(let i=0;i<count;i++){
+    onProgress(i+1,count);
+    // Keep only encoded pages in memory, not all original poster canvases.
+    pages.push(await badgeImage(await makePoster(i)));
+  }
+  return pdfFromImages(pages,90*72/25.4,140*72/25.4);
 }
 export async function posterPdf(poster) {
   const url=URL.createObjectURL(poster);
