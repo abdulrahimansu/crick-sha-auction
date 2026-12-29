@@ -6,7 +6,7 @@ const { HttpError } = require('./errors');
 
 const PAGE_SIZE = 40;
 const PHOTO_LIMIT = 360000;
-const fields = ['name', 'unit', 'sector', 'zone', 'phone'];
+const fields = ['name', 'zone', 'sector', 'unit', 'phone'];
 const ZONES = ['Muscat','Bausher','Sohar','Nizwa','Salalah','Sur'];
 const registrationId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -110,8 +110,8 @@ async function exportCsv(participatedOnly=false) {
   const delegates=await collection('council_delegates');
   const rows=await delegates.find(participatedOnly?{checkedInAt:{$type:'date'}}:{},{projection:{_id:1,name:1,unit:1,sector:1,zone:1,phone:1,registeredAt:1,checkedInAt:1}})
     .sort({zone:1,sector:1,unit:1,name:1,_id:1}).toArray();
-  const header=['No.','Name','Unit','Sector','Zone','Phone','Attendance status','Registered at (Oman time)','Checked in at (Oman time)'];
-  return '\uFEFF'+[header,...rows.map((d,i)=>[i+1,d.name,d.unit,d.sector,d.zone,d.phone,dateText(d.checkedInAt)?'Participated':'Yet to arrive',dateText(d.registeredAt),dateText(d.checkedInAt)])]
+  const header=['No.','Name','Zone','Sector','Unit','Phone','Attendance status','Registered at (Oman time)','Checked in at (Oman time)'];
+  return '\uFEFF'+[header,...rows.map((d,i)=>[i+1,d.name,d.zone,d.sector,d.unit,d.phone,dateText(d.checkedInAt)?'Participated':'Yet to arrive',dateText(d.registeredAt),dateText(d.checkedInAt)])]
     .map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
 function zoneName(value){return typeof value==='string'?value.trim().replace(/\s+/g,' '):'';}

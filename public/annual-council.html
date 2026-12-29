@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#123c36">
   <title>KCF Oman National Committee · Annual Council</title>
   <link rel="stylesheet" href="/css/council.css?v=orbit-1">
-  <script type="module" src="/js/council.js?v=orbit-3"></script>
+  <script type="module" src="/js/council.js?v=field-order-1"></script>
 </head>
 <body>
   <main>
@@ -21,9 +21,9 @@
       <form id="delegate-form">
         <div class="fields">
           <label class="wide">Full name<input name="name" autocomplete="name" maxlength="100" required></label>
-          <label>Unit<input name="unit" maxlength="100" required></label>
-          <label>Sector<input name="sector" maxlength="100" required></label>
           <label>Zone<select name="zone" required><option value="" selected disabled>Select your zone</option><option>Muscat</option><option>Bausher</option><option>Sohar</option><option>Nizwa</option><option>Salalah</option><option>Sur</option></select></label>
+          <label>Sector<input name="sector" maxlength="100" required></label>
+          <label>Unit<input name="unit" maxlength="100" required></label>
           <label>Phone<input type="tel" name="phone" autocomplete="tel" maxlength="30" required></label>
           <label class="wide">Delegate photo<input id="delegate-photo" type="file" name="photo" accept="image/*" required></label>
           <fieldset class="face-crop wide" id="face-crop" hidden>
@@ -76,7 +76,7 @@
         <div><h3>Delegate report</h3><p>Export all rows, without photographs.</p></div>
         <div class="actions"><a class="council-link" href="/api/admin/council/export?scope=all" download>Export all registered (CSV)</a><a class="council-link primary" href="/api/admin/council/export?scope=participated" download>Export participants (CSV)</a></div>
       </div>
-      <div class="delegate-grid" id="delegate-grid" hidden><table><thead><tr><th>Name</th><th>Unit</th><th>Sector</th><th>Zone</th><th>Phone</th><th>Attendance</th><th>Poster</th></tr></thead><tbody id="delegate-list"></tbody></table></div>
+      <div class="delegate-grid" id="delegate-grid" hidden><table><thead><tr><th>Name</th><th>Zone</th><th>Sector</th><th>Unit</th><th>Phone</th><th>Attendance</th><th>Poster</th></tr></thead><tbody id="delegate-list"></tbody></table></div>
       <div class="actions" id="pagination" hidden>
         <button type="button" id="previous-page">Previous page</button>
         <button type="button" id="next-page">Next page</button>

@@ -1,7 +1,7 @@
 import { canvasBlob } from './poster.js';
 
 const $ = id => document.getElementById(id);
-const fields = ['name', 'unit', 'sector', 'zone', 'phone'];
+const fields = ['name', 'zone', 'sector', 'unit', 'phone'];
 const councilEvent = {
   date: 'Friday, 15 January 2027',
   time: '1:00 PM',
@@ -209,7 +209,7 @@ async function delegatePoster(delegate, source, includePhone = false) {
   ctx.lineTo(944, 1048);
   ctx.stroke();
 
-  const facts = [['UNIT', delegate.unit], ['SECTOR', delegate.sector], ['ZONE', delegate.zone]];
+  const facts = [['ZONE', delegate.zone], ['SECTOR', delegate.sector], ['UNIT', delegate.unit]];
   facts.forEach(([label, value], index) => {
     const x = 248 + index * 292;
     posterText(ctx, label, x, 1135, 250, '700 23px system-ui', '#7b5419');
@@ -481,7 +481,7 @@ async function setupReceptionPage(){
       // No separate verification/check-in click. A successful response is already recorded in MongoDB.
       const data=await request(api+'/check-in',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:value})});
       if(data.status==='approved'||data.status==='already_in'){
-        const location=[data.unit&&'Unit: '+data.unit,data.sector&&'Sector: '+data.sector,data.zone&&'Zone: '+data.zone].filter(Boolean).join(' · ');
+        const location=[data.zone&&'Zone: '+data.zone,data.sector&&'Sector: '+data.sector,data.unit&&'Unit: '+data.unit].filter(Boolean).join(' · ');
         const detail=(data.checkedInAt?'Checked in at '+omanTime(data.checkedInAt)+' Oman time. ':'')+location;
         show(data.status,data.status==='approved'?'APPROVED · CHECKED IN':'ALREADY IN',data.name,detail);
       }else show('denied','ACCESS DENIED',data.message||'Invalid entry QR.','No participation has been recorded.');
