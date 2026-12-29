@@ -540,9 +540,8 @@ async function setupReceptionPage(){
 
 function renderZoneChart(zones,format){
   const chart=$('zone-chart'),fragment=document.createDocumentFragment();
-  let other;
   for(const zone of zones){
-    if(zone.zone==='Other / unassigned'){other=zone;continue;}
+    if(zone.zone==='Other / unassigned')continue;
     const rate=zone.registered?Math.min(100,Math.round(zone.participated*100/zone.registered)):0;
     const node=document.createElement('article');node.className='zone-node';
     node.setAttribute('aria-label',zone.zone+': '+format.format(zone.participated)+' participated out of '+format.format(zone.registered)+' registered');
@@ -559,8 +558,6 @@ function renderZoneChart(zones,format){
     count.append(participated,registered);line.append(track,count);node.append(head,line);fragment.append(node);
   }
   chart.replaceChildren(fragment);
-  const note=$('zone-note');note.hidden=!other;
-  if(other)note.textContent='Other / unassigned: '+format.format(other.participated)+' / '+format.format(other.registered)+' · Older registrations with a non-matching zone name.';
 }
 function setupAttendanceScreen(){
   document.body.classList.add('dashboard-view');$('attendance-screen').hidden=false;
