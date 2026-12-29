@@ -291,13 +291,13 @@ async function exportAllBadges(button,status){
   try{
     const rows=await allOrganizerDelegates();
     if(!rows.length){status.textContent='No delegates have registered yet.';return;}
-    const {badgeBatchPdf}=await import('./council-pdf.js?v=2');
+    const {badgeBatchPdf}=await import('./council-pdf.js?v=3');
     const pdf=await badgeBatchPdf(rows.length,async(index)=>{
       const delegate=rows[index];
       try{return await prepareOrganizerPoster(delegate,'/api/admin/council/'+encodeURIComponent(delegate._id)+'/photo');}
       catch(error){throw new Error('Badge '+(index+1)+' of '+rows.length+' ('+delegate.name+') could not be generated: '+error.message+'. No incomplete print file was downloaded.');}
     },(done,total)=>{status.textContent='Preparing badge '+done+' of '+total+'… Keep this page open.';});
-    download(pdf,{name:'all-delegate-badges-90x140mm'},'pdf');
+    download(pdf,{name:'all-delegate-badges-90x135mm'},'pdf');
     status.textContent=rows.length+' badges prepared. Send the PDF to the print shop and print at Actual size (100%).';
   }catch(error){status.textContent=error.message||'Unable to prepare badge PDF.';}
   finally{button.disabled=false;}

@@ -29,9 +29,9 @@ export async function pdfFromCanvases(pages,landscape=false) {
   const images=await Promise.all(pages.map(async canvas=>({width:canvas.width,height:canvas.height,bytes:await jpeg(canvas)})));
   return pdfFromImages(images,landscape?841.89:595.28,landscape?595.28:841.89);
 }
-// 90 x 140 mm trim size at ~300 dpi, one delegate per page. A narrow
+// 90 x 135 mm trim size at ~300 dpi, one delegate per page. A narrow
 // white safety margin keeps all existing artwork and the QR clear of trimming.
-const BADGE_W=1063,BADGE_H=1654,BADGE_SAFE=24;
+const BADGE_W=1063,BADGE_H=1594,BADGE_SAFE=24;
 async function badgeImage(poster){
   let image,url;
   try{
@@ -54,7 +54,7 @@ export async function badgeBatchPdf(count,makePoster,onProgress=()=>{}){
     // Keep only encoded pages in memory, not all original poster canvases.
     pages.push(await badgeImage(await makePoster(i)));
   }
-  return pdfFromImages(pages,90*72/25.4,140*72/25.4);
+  return pdfFromImages(pages,90*72/25.4,135*72/25.4);
 }
 export async function posterPdf(poster) {
   const url=URL.createObjectURL(poster);
