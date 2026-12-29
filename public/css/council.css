@@ -276,3 +276,11 @@ body.reception-view .masthead .council-brand .kcf-brand{width:88px}
 .attendance-head>div:nth-child(2){flex:1;min-width:0}
 .poster-dialog-actions{gap:9px;flex-wrap:wrap}
 @media(max-width:600px){.attendance-head .attendance-brand{gap:8px}.attendance-head .attendance-brand .kcf-emblem{width:56px}.attendance-head .attendance-brand .attendance-wordmark{width:84px}.attendance-head>div:nth-child(2){min-width:140px}}
+
+/* Organizer-only status corrections and confirmed removal. */
+.delegate-grid table{min-width:940px}
+.grid-manage-actions{display:grid;gap:7px;min-width:138px;max-width:175px}
+.grid-attendance-select{width:100%;font:inherit;font-size:.8rem;font-weight:650;color:#173d31;border:1px solid #a8b9ab;background:#fffef9;border-radius:7px;padding:8px 5px}
+.grid-attendance-select:disabled{opacity:.6}
+.delegate-grid .grid-delete-btn{color:#a12d2c;border:1px solid #e9b8b4;background:#fff0ed}
+.delegate-grid .grid-delete-btn:hover:not(:disabled){background:#fbe1dc;border-color:#bf5550}

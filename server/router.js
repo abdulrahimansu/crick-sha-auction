@@ -161,6 +161,14 @@ async function adminRoute(req, res, parts, method, query) {
     snackifyMutation(req,method);
     return send(res,200,await council.ensureEntryPass(id));
   }
+  if(first==='council' && action==='attendance' && parts.length===4 && method==='PATCH'){
+    snackifyMutation(req,method);
+    return send(res,200,await council.setAttendance(id,await readBody(req)));
+  }
+  if(first==='council' && parts.length===3 && method==='DELETE'){
+    snackifyMutation(req,method);
+    return send(res,200,await council.remove(id));
+  }
   if (first === 'council' && method === 'GET') {
     if (parts.length === 2) return send(res, 200, await council.list(query.get('after')));
     if (parts.length === 4 && action === 'photo') {

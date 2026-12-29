@@ -429,7 +429,7 @@ async function viewOrganizerPoster(delegate,source){
   }catch(error){if(version===organizerPreviewVersion&&dialog.open)status.textContent=error.message||'Unable to prepare the poster.';}
 }
 
-function delegateRow(delegate, status) {
+function delegateRow(delegate, status, mutate) {
   const row = document.createElement('tr');
   const source = `/api/admin/council/${encodeURIComponent(delegate._id)}/photo`;
   for(const key of fields){
@@ -460,7 +460,42 @@ function delegateRow(delegate, status) {
   const viewButton=document.createElement('button');viewButton.type='button';viewButton.className='secondary-btn';viewButton.textContent='View poster';viewButton.setAttribute('aria-label',`View poster for ${delegate.name}`);
   viewButton.addEventListener('click',()=>void viewOrganizerPoster(delegate,source));
   const actions=document.createElement('div');actions.className='grid-poster-actions';actions.append(viewButton,button);
-  action.append(actions);row.append(attendance,action);return row;
+  action.append(actions);
+  const manage=document.createElement('td'),controls=document.createElement('div');
+  controls.className='grid-manage-actions';
+  const attendanceSelect=document.createElement('select');
+  attendanceSelect.className='grid-attendance-select';
+  attendanceSelect.setAttribute('aria-label',`Change attendance status for ${delegate.name}`);
+  for(const [value,label] of [['registered','Yet to arrive'],['participated','Participated']]){
+    const option=document.createElement('option');option.value=value;option.textContent=label;attendanceSelect.append(option);
+  }
+  let savedStatus=delegate.checkedInAt?'participated':'registered';
+  attendanceSelect.value=savedStatus;
+  const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='grid-delete-btn';removeButton.textContent='Delete delegate';
+  removeButton.setAttribute('aria-label',`Delete delegate ${delegate.name}`);
+  const endpoint=`/api/admin/council/${encodeURIComponent(delegate._id)}`;
+  function disableControls(disabled){attendanceSelect.disabled=removeButton.disabled=disabled;}
+  attendanceSelect.addEventListener('change',async()=>{
+    const chosen=attendanceSelect.value;
+    const label=chosen==='participated'?'Participated':'Yet to arrive';
+    if(chosen===savedStatus)return;
+    if(!window.confirm(`Change ${delegate.name}'s attendance to ${label}?`)){attendanceSelect.value=savedStatus;return;}
+    disableControls(true);
+    try{
+      await mutate(endpoint+'/attendance',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:chosen})},`Attendance updated: ${delegate.name} — ${label}.`);
+      savedStatus=chosen;
+    }catch(error){attendanceSelect.value=savedStatus;status.textContent=error.message;}
+    finally{disableControls(false);}
+  });
+  removeButton.addEventListener('click',async()=>{
+    if(!window.confirm(`Permanently delete ${delegate.name}'s registration and attendance? Their entry QR will no longer work. This cannot be undone.`))return;
+    disableControls(true);
+    try{await mutate(endpoint,{method:'DELETE'},`Deleted delegate: ${delegate.name}.`);}
+    catch(error){status.textContent=error.message;}
+    finally{disableControls(false);}
+  });
+  controls.append(attendanceSelect,removeButton);manage.append(controls);
+  row.append(attendance,action,manage);return row;
 }
 
 async function setupOrganizer() {
@@ -475,20 +510,43 @@ async function setupOrganizer() {
   const history = [''];
   let nextCursor;
   let lastList;
-  let loading=false;
+  let loading=false,mutationPending=false,pollTask;
 
   async function load(cursor) {
     const query = new URLSearchParams();
     if (cursor) query.set('after', cursor);
     const { items, next: after } = await request(`/api/admin/council?${query}`);
     const signature=JSON.stringify(items);
-    if(signature!==lastList){list.replaceChildren(...items.map(delegate => delegateRow(delegate, status)));lastList=signature;}
+    if(signature!==lastList){list.replaceChildren(...items.map(delegate => delegateRow(delegate, status, mutate)));lastList=signature;}
     nextCursor = after;
     status.textContent = items.length ? '' : 'No delegates registered yet.';
   }
 
+  async function mutate(url,options,message){
+    if(mutationPending||(loading&&!pollTask))throw new Error('Please wait for the delegate list to finish loading.');
+    mutationPending=true;
+    previous.disabled=next.disabled=true;
+    try{
+      if(pollTask)await pollTask;
+      loading=true;
+      status.textContent='Saving delegate changes…';
+      await request(url,options);
+      try{
+        await load(history.at(-1));
+        // If deletion emptied the final page, return to the preceding page.
+        while(!list.children.length&&history.length>1){
+          history.pop();await load(history.at(-1));
+        }
+        status.textContent=message;
+      }catch(error){lastList=undefined;status.textContent='Change saved. The list will refresh shortly.';}
+    }finally{
+      loading=false;mutationPending=false;
+      previous.disabled=history.length<2;next.disabled=!nextCursor;
+    }
+  }
+
   async function changePage(direction) {
-    if(loading)return;loading=true;
+    if(loading||mutationPending)return;loading=true;
     previous.disabled = next.disabled = true;
     try {
       const cursor = direction === 'next' ? nextCursor : history.at(-2);
@@ -521,7 +579,11 @@ async function setupOrganizer() {
     previous.addEventListener('click', () => changePage('previous'));
     next.addEventListener('click', () => changePage('next'));
     void setupReceptionAccess();
-    setInterval(async()=>{if(document.hidden||loading)return;loading=true;try{await load(history.at(-1));next.disabled=!nextCursor;}catch(error){status.textContent=error.message;}finally{loading=false;}},5000);
+    setInterval(()=>{
+      if(document.hidden||loading||mutationPending)return;
+      loading=true;
+      pollTask=(async()=>{try{await load(history.at(-1));if(!mutationPending)next.disabled=!nextCursor;}catch(error){status.textContent=error.message;}finally{loading=false;pollTask=undefined;}})();
+    },5000);
   } catch (error) {
     status.textContent = error.message;
   }

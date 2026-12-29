@@ -16,6 +16,7 @@ async function collection(name){
  return {
   async insertOne(doc){if(table.has(doc._id)){const err=new Error('duplicate');err.code=11000;throw err;}table.set(doc._id,clone(doc));},
   async findOne(q,opt={}){return project([...table.values()].find(d=>match(d,q)),opt.projection);},
+  async deleteOne(q){const doc=[...table.values()].find(d=>match(d,q));return {deletedCount:doc&&table.delete(doc._id)?1:0};},
   async updateOne(q,update,opt={}){let doc=[...table.values()].find(d=>match(d,q));const existed=!!doc;if(!doc&&opt.upsert){doc={...q};table.set(doc._id,doc);}if(doc)Object.assign(doc,clone(update.$set||{}));return {matchedCount:+existed};},
   async findOneAndUpdate(q,update,opt={}){let doc=[...table.values()].find(d=>match(d,q));if(!doc&&opt.upsert){doc={...q,...update.$setOnInsert};table.set(doc._id,doc);}if(!doc)return null;Object.assign(doc,clone(update.$set||{}));for(const[k,v]of Object.entries(update.$inc||{}))doc[k]=(doc[k]||0)+v;return project(doc,opt.projection);},
   find(q,opt={}){let rows=[...table.values()].filter(d=>match(d,q)).map(d=>project(d,opt.projection));return{sort(){rows.sort((a,b)=>a._id.localeCompare(b._id));return this;},limit(n){rows=rows.slice(0,n);return this;},async toArray(){return rows;}};},
@@ -69,6 +70,45 @@ async function run(){
  assert.equal((await req(rx+'/check-in','POST',{token:legacy.entryToken},staff))[1].status,'approved');
  const [,final]=await req(registration+'/totals');assert.deepEqual([final.registered,final.participated],[3,3]);assert.deepEqual(final.zones.find(z=>z.zone==='Bausher'),{zone:'Bausher',registered:1,participated:1});
  const unmatched=crypto.randomUUID();await (await collection('council_delegates')).insertOne({_id:unmatched,name:'Unmatched legacy',unit:'Old',sector:'Old',zone:'Unknown zone',registeredAt:new Date()});const [,withOther]=await req(registration+'/totals');assert.deepEqual(withOther.zones.at(-1),{zone:'Other / unassigned',registered:1,participated:0});assert.deepEqual([withOther.registered,withOther.participated],[4,3]);
+ // Owner-only attendance corrections and permanent removal use the same data as QR and totals.
+ const management='/api/admin/council/'+payload.id, attendance=management+'/attendance';
+ for(const cookie of [undefined,staff,customer]){
+   assert.equal((await req(attendance,'PATCH',{status:'registered'},cookie))[0],401);
+   assert.equal((await req(management,'DELETE',undefined,cookie))[0],401);
+ }
+ for(const [url,method,body] of [[attendance,'PATCH',{status:'registered'}],[management,'DELETE',undefined]]){
+   const response=await fetch(base+url,{method,headers:{cookie:owner,origin:'https://untrusted.example','content-type':'application/json'},body:body&&JSON.stringify(body)});
+   assert.equal(response.status,403);
+ }
+ assert.equal((await req(attendance,'PATCH',{status:'invalid'},owner))[0],400);
+ assert.equal((await req('/api/admin/council/invalid/attendance','PATCH',{status:'registered'},owner))[0],404);
+ assert.equal((await req('/api/admin/council/invalid','DELETE',undefined,owner))[0],404);
+ const [reset,corrected]=await req(attendance,'PATCH',{status:'registered'},owner);
+ assert.equal(reset,200);assert.equal(corrected.checkedInAt,null);assert.equal(corrected.status,'registered');
+ const [,resetTotals]=await req(registration+'/totals');
+ assert.deepEqual([resetTotals.registered,resetTotals.participated],[4,2]);
+ assert.deepEqual(resetTotals.zones.find(z=>z.zone==='Muscat'),{zone:'Muscat',registered:1,participated:0});
+ assert.ok(!(await (await fetch(exportUrl+'?scope=participated',{headers:{cookie:owner}})).text()).includes('Test delegate'));
+ assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[1].status,'approved');
+ assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[1].status,'already_in');
+ // Manual check-in preserves the QR token and original timestamp on repeated updates.
+ await req(attendance,'PATCH',{status:'registered'},owner);
+ const [marked,manual]=await req(attendance,'PATCH',{status:'participated'},owner);
+ assert.equal(marked,200);assert.equal(manual.status,'participated');assert.ok(manual.checkedInAt);
+ assert.equal((await req(attendance,'PATCH',{status:'participated'},owner))[1].checkedInAt,manual.checkedInAt);
+ assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[1].status,'already_in');
+ const [,manualTotals]=await req(registration+'/totals');assert.deepEqual([manualTotals.registered,manualTotals.participated],[4,3]);
+ assert.equal((await req(management+'/entry-pass','POST',{},owner))[1].entryToken,entry.entryToken);
+ assert.equal((await req(management,'DELETE',undefined,owner))[0],200);
+ assert.equal((await req(management,'DELETE',undefined,owner))[0],404);
+ assert.equal((await req(attendance,'PATCH',{status:'participated'},owner))[0],404);
+ assert.equal((await req(management+'/entry-pass','POST',{},owner))[0],404);
+ assert.equal((await fetch(base+management+'/photo',{headers:{cookie:owner}})).status,404);
+ assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[1].status,'denied');
+ const [,deletedTotals]=await req(registration+'/totals');assert.deepEqual([deletedTotals.registered,deletedTotals.participated],[3,2]);
+ assert.deepEqual(deletedTotals.zones.find(z=>z.zone==='Muscat'),{zone:'Muscat',registered:0,participated:0});
+ assert.ok(!(await (await fetch(exportUrl,{headers:{cookie:owner}})).text()).includes('Test delegate'));
+ assert.ok(!(await req('/api/admin/council','GET',undefined,owner))[1].items.some(d=>d._id===payload.id));
  await req(access,'POST',{},owner);assert.equal((await req(rx+'/me','GET',undefined,staff))[1].signedIn,false);
  assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[0],401);
  await req(access,'DELETE',undefined,owner);
@@ -97,6 +137,21 @@ async function run(){
   const frame=scheduled;frame(200);await tick();assert.equal(stopped,i+1);assert.equal(scans,i+1);assert.equal(element('reception-camera').disabled,true);assert.equal(scheduled,undefined);
   checkRelease();await tick();assert.equal(element('scan-title').textContent,i===0?'APPROVED · CHECKED IN':'ALREADY IN');assert.equal(element('reception-camera').textContent,'Scan next delegate');assert.equal(element('reception-camera').disabled,false);assert.equal(scheduled,undefined);
  }
- console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared zone totals, owner-only CSV, QR encoder/decoder round-trip, and camera release / explicit restart.');
+ // Actual delegate-row controls: cancel is non-destructive, selection saves and
+ // deletion requires explicit confirmation before any API call.
+ const node=tag=>({tag,children:[],listeners:{},append(...children){this.children.push(...children);},setAttribute(){},addEventListener(event,fn){this.listeners[event]=fn;}});
+ let confirmed=false,rejectMutation=false;const mutations=[];
+ client.document.createElement=node;client.confirm=()=>confirmed;
+ client.testDelegate={_id:payload.id,name:payload.name,checkedInAt:manual.checkedInAt};
+ client.testStatus={textContent:''};client.testMutate=async(url,options)=>{if(rejectMutation)throw Error('Save failed');mutations.push([url,options]);};
+ const testRow=vm.runInContext('delegateRow(testDelegate,testStatus,testMutate)',client);
+ const [select,deleteButton]=testRow.children.at(-1).children[0].children;
+ assert.equal(select.value,'participated');assert.equal(deleteButton.textContent,'Delete delegate');
+ select.value='registered';await select.listeners.change();assert.equal(select.value,'participated');assert.equal(mutations.length,0);
+ await deleteButton.listeners.click();assert.equal(mutations.length,0);
+ confirmed=true;rejectMutation=true;select.value='registered';await select.listeners.change();assert.equal(select.value,'participated');assert.equal(client.testStatus.textContent,'Save failed');
+ rejectMutation=false;select.value='registered';await select.listeners.change();assert.equal(mutations[0][0],attendance);assert.equal(mutations[0][1].method,'PATCH');assert.equal(JSON.parse(mutations[0][1].body).status,'registered');
+ await deleteButton.listeners.click();assert.equal(mutations[1][0],management);assert.equal(mutations[1][1].method,'DELETE');
+ console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared zone totals, owner-only attendance reset, manual check-in, deletion and CSV, QR encoder/decoder round-trip, camera release / explicit restart, and delegate management confirmations.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

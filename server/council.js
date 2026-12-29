@@ -97,6 +97,30 @@ async function checkIn(raw) {
   if(previous?.checkedInAt)return scanResult(previous,'already_in');
   return {status:'denied',message:'No registered delegate matches this entry QR.'};
 }
+// Owner corrections use the same check-in timestamp as reception, exports and totals.
+async function setAttendance(id, body) {
+  if (typeof id!=='string'||!registrationId.test(id)) throw new HttpError(404,'Delegate not found.');
+  const status=body?.status;
+  if (status!=='registered'&&status!=='participated')
+    throw new HttpError(400,'Choose Participated or Yet to arrive.');
+  const delegates=await collection('council_delegates');
+  const key={_id:id.toLowerCase()};
+  const projection={_id:1,checkedInAt:1};
+  // Preserve the original timestamp if already present. The QR token never changes.
+  const entry=status==='registered'
+    ? await delegates.findOneAndUpdate(key,{$set:{checkedInAt:null}},{returnDocument:'after',projection})
+    : await delegates.findOneAndUpdate({...key,checkedInAt:null},{$set:{checkedInAt:new Date()}},{returnDocument:'after',projection})
+      || await delegates.findOne(key,{projection});
+  if(!entry)throw new HttpError(404,'Delegate not found.');
+  return {id:entry._id,checkedInAt:entry.checkedInAt??null,status:entry.checkedInAt?'participated':'registered'};
+}
+async function remove(id) {
+  if(typeof id!=='string'||!registrationId.test(id))throw new HttpError(404,'Delegate not found.');
+  const delegates=await collection('council_delegates');
+  const result=await delegates.deleteOne({_id:id.toLowerCase()});
+  if(!result.deletedCount)throw new HttpError(404,'Delegate not found.');
+  return {deleted:true};
+}
 // Only non-photo, non-secret fields enter the owner export. CSV cells are escaped
 // for Excel (including spreadsheet formula injection from user-entered names).
 function csvCell(value) {
@@ -136,4 +160,4 @@ async function totals() {
   if(other.registered)zones.push(other);
   return {registered,participated,zones,updatedAt:new Date().toISOString()};
 }
-module.exports = { register, list, photo, ensureEntryPass, checkIn, totals, exportCsv };
+module.exports = { register, list, photo, ensureEntryPass, checkIn, setAttendance, remove, totals, exportCsv };
