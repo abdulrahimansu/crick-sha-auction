@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),http=require('node:http'),crypto=require('node:crypto'),fs=require('node:fs'),vm=require('node:vm');
 const tables=new Map();
 const clone=v=>v==null?v:structuredClone(v);
-const match=(doc,query)=>Object.entries(query).every(([k,v])=>v===null?doc[k]==null:v?.$gt?doc[k]>v.$gt:doc[k]===v);
+const match=(doc,query)=>Object.entries(query).every(([k,v])=>v===null?doc[k]==null:v?.$gt?doc[k]>v.$gt:v?.$type==='date'?doc[k] instanceof Date:doc[k]===v);
 function project(doc,projection){
  if(!doc)return null;if(!projection)return clone(doc);
  if(Object.values(projection).includes(1)){
@@ -19,7 +19,7 @@ async function collection(name){
   async updateOne(q,update,opt={}){let doc=[...table.values()].find(d=>match(d,q));const existed=!!doc;if(!doc&&opt.upsert){doc={...q};table.set(doc._id,doc);}if(doc)Object.assign(doc,clone(update.$set||{}));return {matchedCount:+existed};},
   async findOneAndUpdate(q,update,opt={}){let doc=[...table.values()].find(d=>match(d,q));if(!doc&&opt.upsert){doc={...q,...update.$setOnInsert};table.set(doc._id,doc);}if(!doc)return null;Object.assign(doc,clone(update.$set||{}));for(const[k,v]of Object.entries(update.$inc||{}))doc[k]=(doc[k]||0)+v;return project(doc,opt.projection);},
   find(q,opt={}){let rows=[...table.values()].filter(d=>match(d,q)).map(d=>project(d,opt.projection));return{sort(){rows.sort((a,b)=>a._id.localeCompare(b._id));return this;},limit(n){rows=rows.slice(0,n);return this;},async toArray(){return rows;}};},
-  aggregate(){return {async toArray(){const docs=[...table.values()];return docs.length?[{registered:docs.length,participated:docs.filter(d=>d.checkedInAt instanceof Date).length}]:[];}};}
+  aggregate(pipeline){assert.equal(pipeline[0].$group._id,'$zone');return {async toArray(){const map=new Map();for(const doc of table.values()){const row=map.get(doc.zone)||{_id:doc.zone,registered:0,participated:0};row.registered++;row.participated+=+(doc.checkedInAt instanceof Date);map.set(doc.zone,row);}return [...map.values()];}};}
  };
 }
 const dbPath=require.resolve('../server/db');require.cache[dbPath]={id:dbPath,filename:dbPath,loaded:true,exports:{config:{sessionSecret:'local-test-only',whatsapp:''},collection}};
@@ -31,11 +31,12 @@ async function run(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
  async function req(url,method='GET',data,cookie){const res=await fetch(base+url,{method,headers:{...(cookie?{cookie}:{}),...(data?{'content-type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});return [res.status,await res.json(),res.headers.get('set-cookie')?.split(';')[0],res.headers.get('set-cookie')];}
  const registration='/api/council',access='/api/admin/council/reception-access',rx='/api/council/reception';
- const [,empty]=await req(registration+'/totals');assert.deepEqual([empty.registered,empty.participated],[0,0]);
- const payload={id:crypto.randomUUID(),name:'Test delegate',unit:'Unit A',sector:'Sector A',zone:'Zone A',phone:'+910000000000',photo:'data:image/jpeg;base64,'+Buffer.from([255,216,255,217]).toString('base64')};
+ const [,empty]=await req(registration+'/totals');assert.deepEqual([empty.registered,empty.participated],[0,0]);assert.deepEqual(empty.zones.map(z=>z.zone),['Muscat','Bausher','Sohar','Nizwa','Salalah','Sur']);assert.ok(empty.zones.every(z=>z.registered===0&&z.participated===0));
+ const payload={id:crypto.randomUUID(),name:'Test delegate',unit:'Unit A',sector:'Sector A',zone:'Muscat',phone:'+910000000000',photo:'data:image/jpeg;base64,'+Buffer.from([255,216,255,217]).toString('base64')};
+ assert.equal((await req(registration,'POST',{...payload,zone:'invalid zone'}))[0],400);
  const [created,entry]=await req(registration,'POST',payload);assert.equal(created,201);assert.ok(entry.entryToken);assert.notEqual(entry.entryToken,payload.id);
  const [retry,again]=await req(registration,'POST',payload);assert.equal(retry,201);assert.equal(again.entryToken,entry.entryToken);
- const [,second]=await req(registration,'POST',{...payload,id:crypto.randomUUID(),name:'Second delegate'});assert.notEqual(second.entryToken,entry.entryToken);
+ const [,second]=await req(registration,'POST',{...payload,id:crypto.randomUUID(),name:'=Second delegate',zone:'Sohar'});assert.notEqual(second.entryToken,entry.entryToken);
  assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken}))[0],401);
  assert.equal((await req(access,'POST',{},customer))[0],401);
  const [generated,credentials]=await req(access,'POST',{},owner);assert.equal(generated,201);assert.equal(credentials.code.length,12);
@@ -49,15 +50,25 @@ async function run(){
  const [a,b]=await Promise.all([req(rx+'/check-in','POST',{token:'KCF-ENTRY:'+entry.entryToken},staff),req(rx+'/check-in','POST',{token:entry.entryToken},owner)]);
  assert.deepEqual([a[1].status,b[1].status].sort(),['already_in','approved']);
  assert.equal(a[1].name,'Test delegate');assert.equal(a[1].checkedInAt,b[1].checkedInAt);
- const [,totals]=await req(registration+'/totals');assert.deepEqual([totals.registered,totals.participated],[2,1]);assert.equal(Object.keys(totals).length,3);
+ const [,totals]=await req(registration+'/totals');assert.deepEqual([totals.registered,totals.participated],[2,1]);assert.equal(Object.keys(totals).length,4);
+ assert.deepEqual(totals.zones.filter(z=>z.registered),[{zone:'Muscat',registered:1,participated:1},{zone:'Sohar',registered:1,participated:0}]);
+ // Export is strictly owner-only, includes all pages, and contains no photographs or entry tokens.
+ const exportUrl=base+'/api/admin/council/export';
+ for(const cookie of [undefined,staff,customer])assert.equal((await fetch(exportUrl,{headers:cookie?{cookie}:{}})).status,401);
+ const csvResponse=await fetch(exportUrl,{headers:{cookie:owner}});assert.equal(csvResponse.status,200);assert.match(csvResponse.headers.get('content-type'),/text\/csv/);
+ assert.match(csvResponse.headers.get('content-disposition'),/annual-council-delegates\.csv/);
+ const csv=await csvResponse.text();assert.ok(csv.includes('Test delegate'));assert.ok(csv.includes("'=Second delegate"));assert.ok(csv.includes('Yet to arrive'));assert.ok(!csv.includes(entry.entryToken)&&!csv.includes('base64')&&!csv.includes('jpeg'));
+ const participantResponse=await fetch(exportUrl+'?scope=participated',{headers:{cookie:owner}});
+ const participantCsv=await participantResponse.text();assert.ok(participantCsv.includes('Test delegate')&&!participantCsv.includes('Second delegate'));assert.match(participantResponse.headers.get('content-disposition'),/annual-council-participants\.csv/);
  assert.equal((await req(rx+'/check-in','POST',{token:second.entryToken},staff))[1].status,'approved');
  const [,all]=await req(registration+'/totals');assert.deepEqual([all.registered,all.participated],[2,2]);
  // Existing delegate registration, without a QR, receives a stable token on owner reprint.
- const legacyId=crypto.randomUUID();await (await collection('council_delegates')).insertOne({_id:legacyId,name:'Existing delegate',unit:'Old',sector:'Old',zone:'Old',registeredAt:new Date()});
+ const legacyId=crypto.randomUUID();await (await collection('council_delegates')).insertOne({_id:legacyId,name:'Existing delegate',unit:'Old',sector:'Old',zone:'  Bawshar Zone ',registeredAt:new Date()});
  const [issued,legacy]=await req('/api/admin/council/'+legacyId+'/entry-pass','POST',{},owner);assert.equal(issued,200);assert.ok(legacy.entryToken);
  assert.equal((await req('/api/admin/council/'+legacyId+'/entry-pass','POST',{},owner))[1].entryToken,legacy.entryToken);
  assert.equal((await req(rx+'/check-in','POST',{token:legacy.entryToken},staff))[1].status,'approved');
- const [,final]=await req(registration+'/totals');assert.deepEqual([final.registered,final.participated],[3,3]);
+ const [,final]=await req(registration+'/totals');assert.deepEqual([final.registered,final.participated],[3,3]);assert.deepEqual(final.zones.find(z=>z.zone==='Bausher'),{zone:'Bausher',registered:1,participated:1});
+ const unmatched=crypto.randomUUID();await (await collection('council_delegates')).insertOne({_id:unmatched,name:'Unmatched legacy',unit:'Old',sector:'Old',zone:'Unknown zone',registeredAt:new Date()});const [,withOther]=await req(registration+'/totals');assert.deepEqual(withOther.zones.at(-1),{zone:'Other / unassigned',registered:1,participated:0});assert.deepEqual([withOther.registered,withOther.participated],[4,3]);
  await req(access,'POST',{},owner);assert.equal((await req(rx+'/me','GET',undefined,staff))[1].signedIn,false);
  assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[0],401);
  await req(access,'DELETE',undefined,owner);
@@ -69,6 +80,23 @@ async function run(){
  const n=q.getModuleCount(),cell=8,size=(n+8)*cell,pixels=new Uint8ClampedArray(size*size*4).fill(255);
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){const r=Math.floor(y/cell)-4,c=Math.floor(x/cell)-4;if(r>=0&&c>=0&&r<n&&c<n&&q.isDark(r,c)){const i=(y*size+x)*4;pixels[i]=pixels[i+1]=pixels[i+2]=0;}}
  const qr=browser.jsQR(pixels,size,size);assert.equal(qr?.data,'KCF-ENTRY:'+entry.entryToken);
- console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared totals, and QR encoder/decoder round-trip.');
+ // Exercise the actual reception client with controlled camera/QR frames. The
+ // stream must be released before the request, then explicitly reopened.
+ const nodes=new Map();let scheduled,stopped=0,opened=0,scans=0,checkRelease;
+ function element(id){if(!nodes.has(id))nodes.set(id,{id,hidden:false,textContent:'',className:'',disabled:false,srcObject:null,readyState:2,videoWidth:640,videoHeight:480,play:async()=>{},classList:{add(){}},getContext:()=>({})});return nodes.get(id);}
+ const client={console,URLSearchParams,Intl,Date,location:{search:'?view=reception'},document:{body:element('body'),getElementById:element,createElement:element},navigator:{mediaDevices:{async getUserMedia(){opened++;return {getTracks:()=>[{stop(){stopped++;}}]};}}},qrcode(){},jsQR(){},BarcodeDetector:class{static async getSupportedFormats(){return ['qr_code'];}async detect(){return [{rawValue:'KCF-ENTRY:test'}];}},requestAnimationFrame(fn){scheduled=fn;return 1;},cancelAnimationFrame(){scheduled=undefined;},fetch:async(url)=>{
+   if(url.endsWith('/me'))return {ok:true,json:async()=>({signedIn:true,owner:false})};
+   if(url.endsWith('/check-in')){assert.equal(stopped,opened,'Camera must be stopped before check-in');assert.equal(element('camera-wrap').hidden,true);scans++;return new Promise(resolve=>{checkRelease=()=>resolve({ok:true,json:async()=>({status:scans===1?'approved':'already_in',name:'Demo'})});});}
+   throw new Error('Unexpected URL: '+url);
+ },addEventListener(){}};
+ client.window=client;vm.createContext(client);vm.runInContext(fs.readFileSync(require.resolve('../public/js/council.js'),'utf8').replace(/^import[^\n]*\n/,''),client);
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ await tick();assert.equal(element('scanner').hidden,false);
+ for(let i=0;i<2;i++){
+  await element('reception-camera').onclick();assert.equal(opened,i+1);assert.equal(element('camera-wrap').hidden,false);assert.equal(typeof scheduled,'function');
+  const frame=scheduled;frame(200);await tick();assert.equal(stopped,i+1);assert.equal(scans,i+1);assert.equal(element('reception-camera').disabled,true);assert.equal(scheduled,undefined);
+  checkRelease();await tick();assert.equal(element('scan-title').textContent,i===0?'APPROVED · CHECKED IN':'ALREADY IN');assert.equal(element('reception-camera').textContent,'Scan next delegate');assert.equal(element('reception-camera').disabled,false);assert.equal(scheduled,undefined);
+ }
+ console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared zone totals, owner-only CSV, QR encoder/decoder round-trip, and camera release / explicit restart.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

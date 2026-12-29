@@ -142,6 +142,15 @@ async function adminRoute(req, res, parts, method, query) {
     return snackifyManagement(req,res,parts.slice(2),method,query,true,'owner');
   }
 
+  if(first==='council' && id==='export' && parts.length===3 && method==='GET'){
+    const participatedOnly=query.get('scope')==='participated';
+    const csv=await council.exportCsv(participatedOnly);
+    res.setHeader('Cache-Control','private, no-store');
+    res.setHeader('Content-Type','text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition','attachment; filename="annual-council-'+(participatedOnly?'participants':'delegates')+'.csv"');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    return res.end(csv);
+  }
   if(first==='council' && id==='reception-access' && parts.length===3){
     snackifyMutation(req,method);
     if(method==='GET')return send(res,200,await councilReception.configured());

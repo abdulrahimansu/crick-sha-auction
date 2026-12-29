@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#123c36">
   <title>KCF Oman National Committee · Annual Council</title>
-  <link rel="stylesheet" href="/css/council.css?v=entry-1">
-  <script type="module" src="/js/council.js?v=entry-1"></script>
+  <link rel="stylesheet" href="/css/council.css?v=entry-2">
+  <script type="module" src="/js/council.js?v=entry-2"></script>
 </head>
 <body>
   <main>
@@ -23,7 +23,7 @@
           <label class="wide">Full name<input name="name" autocomplete="name" maxlength="100" required></label>
           <label>Unit<input name="unit" maxlength="100" required></label>
           <label>Sector<input name="sector" maxlength="100" required></label>
-          <label>Zone<input name="zone" maxlength="100" required></label>
+          <label>Zone<select name="zone" required><option value="" selected disabled>Select your zone</option><option>Muscat</option><option>Bausher</option><option>Sohar</option><option>Nizwa</option><option>Salalah</option><option>Sur</option></select></label>
           <label>Phone<input type="tel" name="phone" autocomplete="tel" maxlength="30" required></label>
           <label class="wide">Delegate photo<input id="delegate-photo" type="file" name="photo" accept="image/*" required></label>
           <fieldset class="face-crop wide" id="face-crop" hidden>
@@ -72,7 +72,11 @@
         </div>
       </div>
       <p id="list-status" role="status"></p>
-      <ul id="delegate-list"></ul>
+      <div id="delegate-export" class="export-toolbar" hidden>
+        <div><h3>Delegate report</h3><p>Export all rows, without photographs.</p></div>
+        <div class="actions"><a class="council-link" href="/api/admin/council/export?scope=all" download>Export all registered (CSV)</a><a class="council-link primary" href="/api/admin/council/export?scope=participated" download>Export participants (CSV)</a></div>
+      </div>
+      <div class="delegate-grid" id="delegate-grid" hidden><table><thead><tr><th>Name</th><th>Unit</th><th>Sector</th><th>Zone</th><th>Phone</th><th>Attendance</th><th>Poster</th></tr></thead><tbody id="delegate-list"></tbody></table></div>
       <div class="actions" id="pagination" hidden>
         <button type="button" id="previous-page">Previous page</button>
         <button type="button" id="next-page">Next page</button>
@@ -92,7 +96,7 @@
         </div>
         <div class="actions scanner-actions"><button type="button" id="reception-camera">Start camera</button><button type="button" id="reception-upload" class="secondary-btn">Scan QR image</button><input id="reception-image" type="file" accept="image/*" hidden><button type="button" id="reception-logout" class="secondary-btn" hidden>Sign out</button></div>
         <div class="camera-wrap" id="camera-wrap" hidden><video id="reception-video" autoplay muted playsinline></video><div class="scan-guide" aria-hidden="true"></div></div>
-        <p id="reception-status" role="status">Scan each delegate once. The next QR can be scanned immediately.</p>
+        <p id="reception-status" role="status">Camera closes after each scan. Tap Start camera to scan the next delegate.</p>
       </div>
     </section>
     <section id="attendance-screen" class="attendance-screen" hidden>
@@ -103,6 +107,11 @@
         <article class="screen-card participated"><span class="screen-label">TOTAL PARTICIPATED</span><strong id="screen-participated">—</strong><span class="screen-card-detail">Checked in at reception</span></article>
       </div>
       <div class="screen-progress"><div class="screen-progress-top"><div><span>Attendance</span><strong id="screen-percent">—</strong></div><div class="remaining"><span>Yet to arrive</span><strong id="screen-remaining">—</strong></div></div><div class="screen-track" role="progressbar" aria-label="Attendance percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="screen-track"><div id="screen-bar"></div></div></div>
+      <section class="zone-panel" aria-labelledby="zone-heading">
+        <div class="zone-head"><h2 id="zone-heading">Zone-wise attendance</h2><div class="zone-legend"><span><i class="zone-key registered-key"></i>Registered</span><span><i class="zone-key participated-key"></i>Participated</span></div></div>
+        <div id="zone-chart" class="zone-chart" aria-label="Registered and participated delegates by zone"></div>
+        <p id="zone-note" class="zone-note" hidden>Other / unassigned includes older registrations with a non-matching zone name.</p>
+      </section>
       <footer class="screen-footer"><span>Reception check-in · Live database</span><span id="screen-updated">Waiting for live data…</span></footer>
     </section>
   </main>

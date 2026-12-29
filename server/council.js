@@ -7,6 +7,7 @@ const { HttpError } = require('./errors');
 const PAGE_SIZE = 40;
 const PHOTO_LIMIT = 360000;
 const fields = ['name', 'unit', 'sector', 'zone', 'phone'];
+const ZONES = ['Muscat','Bausher','Sohar','Nizwa','Salalah','Sur'];
 const registrationId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function register(body) {
@@ -21,6 +22,9 @@ async function register(body) {
     }
     details[field] = value;
   }
+  const zone=ZONES.find(name=>zoneKey(name)===zoneKey(details.zone));
+  if(!zone)throw new HttpError(400,'Select one of the six official zones.');
+  details.zone=zone;
   const phone = details.phone.replace(/[ ().-]/g, '');
   if (!/^\+?[0-9]{7,15}$/.test(phone)) throw new HttpError(400, 'Enter a valid phone number.');
   const encoded = typeof body.photo === 'string' && body.photo.length <= PHOTO_LIMIT
@@ -38,7 +42,7 @@ async function register(body) {
   } catch (error) {
     if (error?.code !== 11000) throw error;
     const saved = await delegates.findOne({ _id: id });
-    if (!saved || fields.some(field => saved[field] !== entry[field]) || saved.jpeg !== entry.jpeg) {
+    if (!saved || fields.some(field => field==='zone'?zoneKey(saved[field])!==zoneKey(entry[field]):saved[field]!==entry[field]) || saved.jpeg !== entry.jpeg) {
       throw new HttpError(409, 'This registration was already saved. Reload the form to register another delegate.');
     }
     // Retry of the same registration returns the same QR, even for older registrations.
@@ -93,10 +97,43 @@ async function checkIn(raw) {
   if(previous?.checkedInAt)return scanResult(previous,'already_in');
   return {status:'denied',message:'No registered delegate matches this entry QR.'};
 }
+// Only non-photo, non-secret fields enter the owner export. CSV cells are escaped
+// for Excel (including spreadsheet formula injection from user-entered names).
+function csvCell(value) {
+  let text=String(value??'');
+  if (/^[\s]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text) || /^0\d+$/.test(text)) text="'"+text;
+  return '"'+text.replace(/"/g,'""')+'"';
+}
+const exportTime=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'medium',timeZone:'Asia/Muscat'});
+function dateText(value){return value instanceof Date&&Number.isFinite(+value)?exportTime.format(value):'';}
+async function exportCsv(participatedOnly=false) {
+  const delegates=await collection('council_delegates');
+  const rows=await delegates.find(participatedOnly?{checkedInAt:{$type:'date'}}:{},{projection:{_id:1,name:1,unit:1,sector:1,zone:1,phone:1,registeredAt:1,checkedInAt:1}})
+    .sort({zone:1,sector:1,unit:1,name:1,_id:1}).toArray();
+  const header=['No.','Name','Unit','Sector','Zone','Phone','Attendance status','Registered at (Oman time)','Checked in at (Oman time)'];
+  return '\uFEFF'+[header,...rows.map((d,i)=>[i+1,d.name,d.unit,d.sector,d.zone,d.phone,dateText(d.checkedInAt)?'Participated':'Yet to arrive',dateText(d.registeredAt),dateText(d.checkedInAt)])]
+    .map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+}
+function zoneName(value){return typeof value==='string'?value.trim().replace(/\s+/g,' '):'';}
+function zoneKey(value){
+  const key=zoneName(value).toLowerCase().replace(/^zone\s+|\s+zone$/g,'').trim();
+  return ['bawshar','bousher','bosher','bausher'].includes(key)?'bausher':key;
+}
 async function totals() {
   const delegates=await collection('council_delegates');
-  // One aggregate query yields a consistent snapshot of registered and participated counts.
-  const [row]=await delegates.aggregate([{$group:{_id:null,registered:{$sum:1},participated:{$sum:{$cond:[{$eq:[{$type:'$checkedInAt'},'date']},1,0]}}}}]).toArray();
-  return {registered:row?.registered||0,participated:row?.participated||0,updatedAt:new Date().toISOString()};
+  // Aggregate by zone once, then sum the same rows for the overall totals.
+  // Six official zones always appear, including those with zero delegates.
+  const rows=await delegates.aggregate([{$group:{_id:'$zone',registered:{$sum:1},participated:{$sum:{$cond:[{$eq:[{$type:'$checkedInAt'},'date']},1,0]}}}}]).toArray();
+  const groups=new Map(ZONES.map(name=>[zoneKey(name),{zone:name,registered:0,participated:0}]));
+  let registered=0,participated=0;const other={zone:'Other / unassigned',registered:0,participated:0};
+  for(const row of rows){
+    registered+=row.registered;participated+=row.participated;
+    const label=zoneName(row._id),key=zoneKey(label);
+    if(!groups.has(key)){other.registered+=row.registered;other.participated+=row.participated;continue;}
+    const group=groups.get(key);group.registered+=row.registered;group.participated+=row.participated;
+  }
+  const zones=[...groups.values()];
+  if(other.registered)zones.push(other);
+  return {registered,participated,zones,updatedAt:new Date().toISOString()};
 }
-module.exports = { register, list, photo, ensureEntryPass, checkIn, totals };
+module.exports = { register, list, photo, ensureEntryPass, checkIn, totals, exportCsv };
