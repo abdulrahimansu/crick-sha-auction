@@ -56,17 +56,11 @@ export async function badgeBatchPdf(count,makePoster,onProgress=()=>{}){
   }
   return pdfFromImages(pages,90*72/25.4,135*72/25.4);
 }
+// Single and bulk badge PDFs use the same exact print trim and safe margins.
 export async function posterPdf(poster) {
-  const url=URL.createObjectURL(poster);
-  try{
-    const image=new Image();image.src=url;await image.decode();
-    const canvas=document.createElement('canvas');canvas.width=1240;canvas.height=1754;
-    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-    const scale=Math.min((canvas.width-72)/image.naturalWidth,(canvas.height-72)/image.naturalHeight);
-    const w=image.naturalWidth*scale,h=image.naturalHeight*scale;ctx.drawImage(image,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
-    return await pdfFromCanvases([canvas]);
-  }finally{URL.revokeObjectURL(url);}
+  return badgeBatchPdf(1,async()=>poster);
 }
+
 const dateFormat=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Muscat'});
 const date=value=>value&&Number.isFinite(+new Date(value))?dateFormat.format(new Date(value)):'—';
 export async function delegateReportPdf(rows,emblem,participatedOnly) {

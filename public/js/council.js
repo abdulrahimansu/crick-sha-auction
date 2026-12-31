@@ -133,10 +133,78 @@ function drawEntryQr(ctx,token,x,y,size) {
   ctx.fillStyle='#101a14';
   for(let row=0;row<count;row++)for(let col=0;col<count;col++)if(qr.isDark(row,col))ctx.fillRect(x+pad+(col+4)*cell,y+pad+(row+4)*cell,cell,cell);
 }
-function posterText(context, value, x, y, maxWidth, font, color) {
-  context.font = font;
-  context.fillStyle = color;
-  context.fillText(value, x, y, maxWidth);
+// Keep the approved typography consistent on phones, desktops and print-shop PCs.
+let badgeFontPromise;
+function loadBadgeFonts(){
+  if(!badgeFontPromise){
+    badgeFontPromise=typeof FontFace==='function'&&document.fonts
+      ? Promise.allSettled([
+          ['Council Sans','sans-regular.woff','400'],
+          ['Council Sans','sans-bold.woff','700'],
+          ['Council Serif','serif-bold.woff','700'],
+          ['Council Condensed','condensed-bold.woff','700']
+        ].map(async([family,file,weight])=>{
+          const face=await new FontFace(family,`url(/fonts/council/${file})`,{weight}).load();
+          document.fonts.add(face);
+        }))
+      : Promise.resolve();
+  }
+  return badgeFontPromise;
+}
+function badgeFont(size,weight=700,family='Council Sans'){
+  const fallback=family==='Council Serif'?'Georgia, serif':family==='Council Condensed'?'"Arial Narrow", Arial, sans-serif':'system-ui, sans-serif';
+  return `${weight} ${size}px "${family}", ${fallback}`;
+}
+function badgeText(ctx,value,x,y,size,weight=700,color='#173151',family='Council Sans',align='center',maxWidth=980){
+  ctx.font=badgeFont(size,weight,family);ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='alphabetic';
+  ctx.fillText(String(value??''),x,y,maxWidth);
+}
+function badgeTrack(ctx,value,x,y,size,spacing,color){
+  ctx.font=badgeFont(size);ctx.fillStyle=color;ctx.textAlign='left';ctx.textBaseline='alphabetic';
+  const chars=Array.from(value),width=chars.reduce((sum,c)=>sum+ctx.measureText(c).width,0)+Math.max(0,chars.length-1)*spacing;
+  let pos=x-width/2;for(const c of chars){ctx.fillText(c,pos,y);pos+=ctx.measureText(c).width+spacing;}
+}
+function badgeLine(ctx,x1,y1,x2,y2,color,width=2){
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+}
+function badgeRoundPath(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  if(typeof ctx.roundRect==='function'){ctx.roundRect(x,y,w,h,r);return;}
+  ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();
+}
+function badgeBox(ctx,x,y,w,h,r,fill,stroke=null,width=1){
+  badgeRoundPath(ctx,x,y,w,h,r);
+  if(fill){ctx.fillStyle=fill;ctx.fill();}
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+}
+function drawBadgeName(ctx,name){
+  const value=String(name??'').trim()||'Delegate', maxWidth=950;
+  let size=65;ctx.font=badgeFont(size);
+  while(size>48&&ctx.measureText(value).width>maxWidth){size--;ctx.font=badgeFont(size);}
+  if(ctx.measureText(value).width<=maxWidth){
+    badgeText(ctx,value,540,865,size,700,'#173151','Council Sans','center',maxWidth);return;
+  }
+  // Allow exceptionally long names two balanced lines instead of squeezing one
+  // long line into an unreadably small width. Keep the registered spelling.
+  const words=value.split(/\s+/);let lines;
+  if(words.length>1){
+    let best=Infinity;ctx.font=badgeFont(44);
+    for(let split=1;split<words.length;split++){
+      const a=words.slice(0,split).join(' '),b=words.slice(split).join(' ');
+      const cost=Math.max(ctx.measureText(a).width,ctx.measureText(b).width);
+      if(cost<best){best=cost;lines=[a,b];}
+    }
+  }else{
+    const chars=Array.from(value),middle=Math.ceil(chars.length/2);
+    lines=[chars.slice(0,middle).join(''),chars.slice(middle).join('')];
+  }
+  size=44;ctx.font=badgeFont(size);
+  while(size>30&&lines.some(line=>ctx.measureText(line).width>maxWidth)){size--;ctx.font=badgeFont(size);}
+  badgeText(ctx,lines[0],540,827,size,700,'#173151','Council Sans','center',maxWidth);
+  badgeText(ctx,lines[1],540,876,size,700,'#173151','Council Sans','center',maxWidth);
 }
 
 async function delegatePoster(delegate, source, includePhone = false) {
@@ -145,125 +213,78 @@ async function delegatePoster(delegate, source, includePhone = false) {
   try { await image.decode(); } catch { throw new Error('The photo could not be loaded for the poster.'); }
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1080;
-  const eventTop = includePhone ? 1390 : 1250;
-  canvas.height = eventTop + 465;
-  const wordmark = $('kcf-wordmark'),emblem=$('kcf-emblem');
+  const W=1080,H=1620;canvas.width=W;canvas.height=H;
+  const wordmark=$('kcf-wordmark'),emblem=$('kcf-emblem');
   try { await Promise.all([wordmark.decode(),emblem.decode()]); } catch { throw new Error('The KCF branding could not be loaded for the poster.'); }
-  const ctx = canvas.getContext('2d');
+  await loadBadgeFonts();
+  const ctx=canvas.getContext('2d');
+  const navy='#112941',deep='#0b2035',gold='#ffe3a1',ink='#173151',muted='#526d8c',line='#d7e3ee',mist='#eff5fa';
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
 
-  // A pale, low-ink blue base for printed badges, with the emblem's royal
-  // blue reserved for headings and small details. Keep the gold wordmark intact.
-  const paperBlue = '#edf4fc', brandBlue = '#264ca4', inkBlue = '#172b64', borderBlue = '#b6cce5';
-  ctx.fillStyle = paperBlue;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = borderBlue;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(28, 28, 1024, canvas.height - 56);
-
-  ctx.save();
-  ctx.globalAlpha = 0.52;
-  for (const center of [0, 1080]) {
-    for (let radius = 100; radius <= 250; radius += 24) {
-      ctx.beginPath();
-      ctx.arc(center, 218, radius, 0, 2 * Math.PI);
-      ctx.stroke();
-    }
+  // Approved conference-badge composition: navy event header, white identity
+  // area and a large role label. The 2:3 artwork matches the 90 x 135 mm badge.
+  const gradient=ctx.createLinearGradient(0,0,W,500);
+  gradient.addColorStop(0,deep);gradient.addColorStop(.68,navy);gradient.addColorStop(1,'#193e63');
+  ctx.fillStyle=gradient;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(W,0);ctx.lineTo(W,464);
+  ctx.quadraticCurveTo(W/2,502,0,464);ctx.closePath();ctx.fill();
+  ctx.save();ctx.clip();ctx.globalAlpha=.14;ctx.strokeStyle='#81b5ed';ctx.lineWidth=2;
+  for(let i=0;i<5;i++){
+    ctx.beginPath();ctx.arc(25,16,125+i*38,0,2*Math.PI);ctx.stroke();
+    ctx.beginPath();ctx.arc(1055,18,125+i*38,0,2*Math.PI);ctx.stroke();
   }
   ctx.restore();
 
-  ctx.textAlign = 'center';
-  const wordmarkWidth = 330;
-  const wordmarkHeight = wordmarkWidth * wordmark.naturalHeight / wordmark.naturalWidth;
-  const emblemSize=148,brandGap=28,brandLeft=(canvas.width-emblemSize-wordmarkWidth-brandGap)/2,brandY=53;
-  const wordmarkX=brandLeft+emblemSize+brandGap,wordmarkY=brandY+(emblemSize-wordmarkHeight)/2;
-  // Only the original gold lettering needs a small dark backing for contrast.
-  // The official emblem stays on its original white background.
-  ctx.fillStyle=inkBlue;
-  if(typeof ctx.roundRect==='function'){
-    ctx.beginPath();
-    ctx.roundRect(wordmarkX-15,wordmarkY-13,wordmarkWidth+30,wordmarkHeight+26,16);
-    ctx.fill();
-  }else ctx.fillRect(wordmarkX-15,wordmarkY-13,wordmarkWidth+30,wordmarkHeight+26);
-  ctx.drawImage(emblem,brandLeft,brandY,emblemSize,emblemSize);
-  ctx.drawImage(wordmark,wordmarkX,wordmarkY,wordmarkWidth,wordmarkHeight);
-  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 260, 880, '700 26px system-ui', brandBlue);
-  posterText(ctx, 'Annual Council', 540, 340, 900, '700 66px Georgia', inkBlue);
+  const ew=114,ww=242,wh=ww*wordmark.naturalHeight/wordmark.naturalWidth,gap=23,left=(W-ew-gap-ww)/2,top=44;
+  ctx.save();badgeRoundPath(ctx,left,top,ew,ew,17);ctx.clip();
+  ctx.drawImage(emblem,left,top,ew,ew);ctx.restore();
+  ctx.drawImage(wordmark,left+ew+gap,top+(ew-wh)/2,ww,wh);
+  badgeTrack(ctx,'OMAN NATIONAL COMMITTEE',540,195,24,3,'#d9e8f7');
+  badgeText(ctx,'Annual Council',540,287,81,700,'#fff','Council Serif','center',950);
+  badgeLine(ctx,438,313,642,313,gold,4);
+  const date=String(councilEvent.date||'To be confirmed').replace(/^[^,]+,\s*/,'');
+  badgeText(ctx,`${date.toUpperCase()}  •  ${councilEvent.time||'To be confirmed'}`,540,360,28,700,'#fff');
+  badgeText(ctx,councilEvent.venue||'To be confirmed',540,400,27,400,'#cfdfef');
 
-  const cx = 540, cy = 619, radius = 232;
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius + 17, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.strokeStyle = borderBlue;
-  ctx.lineWidth = 6;
-  ctx.stroke();
+  // Preserve the uploaded, cropped delegate photo, without sample placeholders.
+  const cx=540,cy=605,radius=175;
+  ctx.save();ctx.shadowBlur=24;ctx.shadowColor='#0c22372a';ctx.shadowOffsetY=5;
+  ctx.beginPath();ctx.arc(cx,cy,radius+10,0,2*Math.PI);ctx.fillStyle='#fff';ctx.fill();ctx.restore();
+  ctx.beginPath();ctx.arc(cx,cy,radius+3,0,2*Math.PI);ctx.strokeStyle='#9db9d3';ctx.lineWidth=2;ctx.stroke();
+  ctx.save();ctx.beginPath();ctx.arc(cx,cy,radius-8,0,2*Math.PI);ctx.clip();
+  const side=Math.min(image.naturalWidth,image.naturalHeight),sx=(image.naturalWidth-side)/2,sy=(image.naturalHeight-side)*.32;
+  const r=radius-8;ctx.drawImage(image,sx,sy,side,side,cx-r,cy-r,2*r,2*r);ctx.restore();
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
-  ctx.clip();
-  const side = Math.min(image.naturalWidth, image.naturalHeight);
-  const sx = (image.naturalWidth - side) / 2;
-  const sy = (image.naturalHeight - side) * 0.32;
-  ctx.drawImage(image, sx, sy, side, side, cx - radius, cy - radius, radius * 2, radius * 2);
-  ctx.restore();
-
-  posterText(ctx, 'DELEGATE', 540, 934, 780, '700 29px system-ui', brandBlue);
-  posterText(ctx, delegate.name, 540, 1009, 876, '700 61px Georgia', inkBlue);
-  ctx.strokeStyle = borderBlue;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(136, 1048);
-  ctx.lineTo(944, 1048);
-  ctx.stroke();
-
-  const facts = [['ZONE', delegate.zone], ['SECTOR', delegate.sector], ['UNIT', delegate.unit]];
-  facts.forEach(([label, value], index) => {
-    const x = 248 + index * 292;
-    posterText(ctx, label, x, 1135, 250, '700 23px system-ui', brandBlue);
-    posterText(ctx, value, x, 1194, 250, '600 32px system-ui', inkBlue);
+  drawBadgeName(ctx,delegate.name);
+  badgeLine(ctx,82,902,998,902,line);
+  const facts=[['ZONE',delegate.zone],['SECTOR',delegate.sector],['UNIT',delegate.unit]];
+  facts.forEach(([label,value],i)=>{
+    const x=225+i*315;badgeTrack(ctx,label,x,947,23,1.8,muted);
+    badgeText(ctx,value,x,998,37,700,ink,'Council Sans','center',280);
   });
-  if (includePhone) {
-    posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', brandBlue);
-    posterText(ctx, delegate.phone, 540, 1346, 760, '600 32px system-ui', inkBlue);
-  }
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(110, eventTop, 860, 360);
-  ctx.strokeStyle = borderBlue;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(110, eventTop, 860, 360);
-  posterText(ctx, 'DATE', 370, eventTop + 48, 420, '700 21px system-ui', '#264ca4');
-  posterText(ctx, councilEvent.date || 'To be confirmed', 370, eventTop + 87, 420, '600 32px system-ui', '#172b64');
-  posterText(ctx, 'TIME', 370, eventTop + 139, 420, '700 21px system-ui', '#264ca4');
-  posterText(ctx, councilEvent.time || 'To be confirmed', 370, eventTop + 178, 420, '600 32px system-ui', '#172b64');
-  posterText(ctx, 'VENUE', 370, eventTop + 230, 420, '700 21px system-ui', '#264ca4');
-  posterText(ctx, councilEvent.venue || 'To be confirmed', 370, eventTop + 269, 420, '600 32px system-ui', '#172b64');
-  await loadQr();
-  drawEntryQr(ctx,delegate.entryToken,638,eventTop+18,308);
-  posterText(ctx,'SCAN AT RECEPTION',792,eventTop+350,310,'700 18px system-ui','#172b64');
+  badgeLine(ctx,382,925,382,1005,line);badgeLine(ctx,697,925,697,1005,line);
+  if(includePhone)badgeText(ctx,`PHONE  •  ${delegate.phone||'—'}`,540,1034,26,700,muted,'Council Sans','center',880);
 
-  const footer = canvas.height - 81;
-  ctx.strokeStyle = borderBlue;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(110, footer);
-  ctx.lineTo(970, footer);
-  ctx.stroke();
-  // Reuse the approved rounded KCF wordmark so the footer remains consistent
-  // across browsers even when the Cooper Black font is not installed.
-  const footerText='OMAN NATIONAL COMMITTEE',footerLogoWidth=105,footerGap=14;
-  const footerLogoHeight=footerLogoWidth*wordmark.naturalHeight/wordmark.naturalWidth;
-  ctx.font='700 18px system-ui';
-  const footerTextWidth=ctx.measureText(footerText).width;
-  const footerLeft=(canvas.width-footerLogoWidth-footerGap-footerTextWidth)/2;
-  const footerLogoY=footer+(53-footerLogoHeight)/2;
-  ctx.fillStyle=inkBlue;
-  ctx.fillRect(footerLeft-5,footerLogoY-4,footerLogoWidth+10,footerLogoHeight+8);
-  ctx.drawImage(wordmark,footerLeft,footerLogoY,footerLogoWidth,footerLogoHeight);
-  posterText(ctx,footerText,footerLeft+footerLogoWidth+footerGap+footerTextWidth/2,footer+33,916,'700 18px system-ui',inkBlue);
-  const result = await canvasBlob(canvas);
-  if (!result) throw new Error('The browser could not create the poster.');
+  // Real entry pass uses the original persistent token, encoded at integer
+  // module size with a white quiet zone and high-contrast dark modules.
+  const panelY=includePhone?1056:1028,panelH=includePhone?275:291,qrSize=includePhone?228:240,qrY=panelY+12;
+  badgeBox(ctx,365,panelY,350,panelH,18,mist,'#d6e5f0',2);
+  await loadQr();
+  drawEntryQr(ctx,delegate.entryToken,(W-qrSize)/2,qrY,qrSize);
+  badgeTrack(ctx,'SCAN AT RECEPTION',540,panelY+panelH-18,17,.8,ink);
+
+  ctx.fillStyle=mist;ctx.beginPath();ctx.moveTo(0,1360);ctx.quadraticCurveTo(540,1327,W,1360);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();ctx.fill();
+  badgeLine(ctx,71,1395,1009,1395,'#9ab5d1');
+  badgeText(ctx,'DELEGATE',540,1513,128,700,navy,'Council Condensed','center',920);
+  badgeLine(ctx,419,1540,661,1540,'#b09254',3);
+  // Keep the original rounded KCF footer wordmark, as requested.
+  const footerText='OMAN NATIONAL COMMITTEE',smallW=82,smallH=smallW*wordmark.naturalHeight/wordmark.naturalWidth;
+  ctx.font=badgeFont(17);const footerWidth=ctx.measureText(footerText).width,footerLeft=(W-94-14-footerWidth)/2;
+  badgeBox(ctx,footerLeft,1561,94,36,5,navy);
+  ctx.drawImage(wordmark,footerLeft+6,1561+(36-smallH)/2,smallW,smallH);
+  badgeText(ctx,footerText,footerLeft+108,1584,17,700,muted,'Council Sans','left',680);
+
+  const result=await canvasBlob(canvas);
+  if(!result)throw new Error('The browser could not create the poster.');
   return result;
 }
 
@@ -278,7 +299,7 @@ function download(blob, delegate, extension='png') {
 }
 
 async function downloadPosterPdf(blob,delegate){
-  const {posterPdf}=await import('./council-pdf.js?v=1');
+  const {posterPdf}=await import('./council-pdf.js?v=4');
   download(await posterPdf(blob),delegate,'pdf');
 }
 async function allOrganizerDelegates(){
@@ -308,7 +329,7 @@ async function exportAllBadges(button,status){
   try{
     const rows=await allOrganizerDelegates();
     if(!rows.length){status.textContent='No delegates have registered yet.';return;}
-    const {badgeBatchPdf}=await import('./council-pdf.js?v=3');
+    const {badgeBatchPdf}=await import('./council-pdf.js?v=4');
     const pdf=await badgeBatchPdf(rows.length,async(index)=>{
       const delegate=rows[index];
       try{return await prepareOrganizerPoster(delegate,'/api/admin/council/'+encodeURIComponent(delegate._id)+'/photo');}
