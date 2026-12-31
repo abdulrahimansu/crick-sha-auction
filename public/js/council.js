@@ -219,9 +219,11 @@ async function delegatePoster(delegate, source, includePhone = false) {
   await loadBadgeFonts();
   const ctx=canvas.getContext('2d');
   const navy='#112941',deep='#0b2035',gold='#ffe3a1',ink='#173151',muted='#526d8c',line='#d7e3ee',mist='#eff5fa';
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+  // Ten-percent KCF royal blue (#264ca4) blended with white for a subtle
+  // print-friendly identity background; the actual QR quiet zone stays white.
+  ctx.fillStyle='#e9edf6';ctx.fillRect(0,0,W,H);
 
-  // Approved conference-badge composition: navy event header, white identity
+  // Approved conference-badge composition: navy event header, pale blue identity
   // area and a large role label. The 2:3 artwork matches the 90 x 135 mm badge.
   const gradient=ctx.createLinearGradient(0,0,W,500);
   gradient.addColorStop(0,deep);gradient.addColorStop(.68,navy);gradient.addColorStop(1,'#193e63');
