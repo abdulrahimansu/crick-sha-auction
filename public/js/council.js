@@ -822,10 +822,10 @@ function setupNameSlideshow(){
   const controls=$('slideshow-controls'),pause=$('slideshow-pause'),next=$('slideshow-next');
   const key=new URLSearchParams(location.hash.slice(1)).get('screen')||'';
   const graphDuration=15000,nameDuration=8000,refreshInterval=10000;
-  let latest=[],cycle=[],cursor=0,shownFrom=0,mode='graph',paused=false,timer,authorized=false,loading=false,stopped=false;
+  let latest=[],cycle=[],cursor=0,shownFrom=0,mode='graph',paused=false,timer,authorized=false,rosterTask,startingCycle=false,stopped=false;
   const pageSize=()=>window.innerWidth>1000?(window.innerHeight<650?9:12):window.innerWidth>600?8:4;
   const clearTimer=()=>{if(timer!==undefined)clearTimeout(timer);timer=undefined;};
-  function schedule(delay){clearTimer();if(authorized&&latest.length&&!paused&&!document.hidden)timer=setTimeout(advance,delay);}
+  function schedule(delay){clearTimer();if(authorized&&latest.length&&!paused&&!document.hidden)timer=setTimeout(()=>void advance(),delay);}
   function showGraph(){
     mode='graph';cycle=[];cursor=0;shownFrom=0;
     for(const item of graph)item.hidden=false;slide.hidden=true;grid.replaceChildren();
@@ -847,10 +847,20 @@ function setupNameSlideshow(){
     for(const item of graph)item.hidden=true;slide.hidden=false;
     cursor=end;schedule(nameDuration);
   }
-  function advance(){
+  async function advance(manual=false){
     if(!authorized||!latest.length){showGraph();return;}
-    if(mode==='graph'){cycle=latest.slice();cursor=0;showNames();}
-    else if(cursor>=cycle.length)showGraph();else showNames();
+    if(mode==='graph'){
+      if(startingCycle)return;
+      startingCycle=true;clearTimer();
+      try{
+        // Refresh just before the first name slide, so a scan during the
+        // graph interval is included in the next arrival-ordered cycle.
+        await refreshRoster();
+        if(!authorized||!latest.length||document.hidden){showGraph();return;}
+        if(paused&&!manual)return;
+        cycle=latest.slice();cursor=0;showNames();
+      }finally{startingCycle=false;}
+    }else if(cursor>=cycle.length)showGraph();else showNames();
   }
   function disable(){
     authorized=false;latest=[];cycle=[];paused=false;pause.textContent='Pause slides';pause.setAttribute('aria-pressed','false');
@@ -862,27 +872,32 @@ function setupNameSlideshow(){
     for(const row of before){const k=JSON.stringify([row.name,row.zone]);const n=counts.get(k)||0;if(!n)return true;counts.set(k,n-1);}
     return false;
   }
-  async function refreshRoster(){
-    if(stopped||loading)return;loading=true;
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),7000);
-    try{
-      const body=await request('/api/council/presentation',{headers:key?{'X-Council-Screen-Key':key}:{},signal:controller.signal});
-      if(!Array.isArray(body.items)||body.items.some(d=>typeof d.name!=='string'||typeof d.zone!=='string'))throw new Error('Invalid roster');
-      const previouslyAuthorized=authorized,wasEmpty=!latest.length;
-      const hasRemoved=removed(cycle,body.items);
-      latest=body.items;authorized=true;controls.hidden=!latest.length;
-      if(!latest.length){showGraph();return;}
-      if(!previouslyAuthorized||wasEmpty||hasRemoved)showGraph();
-      // New registrants enter the next full cycle; an unchanged roster never
-      // interrupts the current cycle. Removed names are discarded immediately.
-    }catch(error){disable();if(error.status===401)stopped=true;}
-    finally{clearTimeout(timeout);loading=false;}
+  function refreshRoster(){
+    if(stopped)return Promise.resolve();
+    if(rosterTask)return rosterTask;
+    rosterTask=(async()=>{
+      const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),7000);
+      try{
+        const body=await request('/api/council/presentation',{headers:key?{'X-Council-Screen-Key':key}:{},signal:controller.signal});
+        if(!Array.isArray(body.items)||body.items.some(d=>typeof d.name!=='string'||typeof d.zone!=='string'))throw new Error('Invalid roster');
+        const previouslyAuthorized=authorized,wasEmpty=!latest.length;
+        const hasRemoved=removed(cycle,body.items);
+        latest=body.items;authorized=true;controls.hidden=!latest.length;
+        if(!latest.length){showGraph();return;}
+        if(!previouslyAuthorized||wasEmpty||hasRemoved)showGraph();
+        // Arrivals and new registrants are ordered in the next complete cycle;
+        // don't restart for every check-in, or later names may never be shown.
+        // Removed names are discarded immediately.
+      }catch(error){disable();if(error.status===401)stopped=true;}
+      finally{clearTimeout(timeout);rosterTask=undefined;}
+    })();
+    return rosterTask;
   }
   pause.onclick=()=>{
     paused=!paused;pause.textContent=paused?'Resume slides':'Pause slides';pause.setAttribute('aria-pressed',String(paused));
     if(paused)clearTimer();else schedule(mode==='graph'?graphDuration:nameDuration);
   };
-  next.onclick=()=>advance();
+  next.onclick=()=>void advance(true);
   window.addEventListener('resize',()=>{if(mode==='names')showNames(shownFrom);});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){clearTimer();return;}

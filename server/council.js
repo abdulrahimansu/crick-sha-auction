@@ -168,14 +168,21 @@ async function presentationAuthorized(key){
 }
 async function presentationRoster(){
   const delegates=await collection('council_delegates');
-  const rows=await delegates.find({},{projection:{_id:0,name:1,zone:1}}).toArray();
+  const rows=await delegates.find({},{projection:{_id:1,name:1,zone:1,checkedInAt:1}}).toArray();
+  // Earliest successful check-in comes first across every zone. Pending
+  // delegates follow, ordered by zone and name. Resetting attendance moves
+  // the delegate back to pending; a new scan establishes a new arrival time.
   const normalized=rows.map(row=>({
+    id:String(row._id),
     name:typeof row.name==='string'?row.name.trim():'',
-    zone:ZONES.find(z=>zoneKey(z)===zoneKey(row.zone))||zoneName(row.zone)||'Not specified'
+    zone:ZONES.find(z=>zoneKey(z)===zoneKey(row.zone))||zoneName(row.zone)||'Not specified',
+    arrivedAt:row.checkedInAt instanceof Date&&Number.isFinite(+row.checkedInAt)?+row.checkedInAt:Infinity
   })).filter(row=>row.name);
   const zoneIndex=zone=>{const i=ZONES.indexOf(zone);return i<0?ZONES.length:i;};
-  normalized.sort((a,b)=>zoneIndex(a.zone)-zoneIndex(b.zone)||a.zone.localeCompare(b.zone)||a.name.localeCompare(b.name));
-  return {items:normalized};
+  normalized.sort((a,b)=>(a.arrivedAt===b.arrivedAt?0:a.arrivedAt<b.arrivedAt?-1:1)
+    ||zoneIndex(a.zone)-zoneIndex(b.zone)||a.zone.localeCompare(b.zone)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+  // The screen credential still receives only the two display fields.
+  return {items:normalized.map(({name,zone})=>({name,zone}))};
 }
 async function totals() {
   const delegates=await collection('council_delegates');

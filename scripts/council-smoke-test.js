@@ -83,8 +83,14 @@ async function run(){
  const [screenCreated,screenKey]=await req(screenAccess,'POST',{},owner);assert.equal(screenCreated,201);assert.match(screenKey.key,/^[A-Za-z0-9_-]{43}$/);
  const screenStored=await (await collection('council_reception_settings')).findOne({_id:'presentation'});
  assert.ok(screenStored.keyHash);assert.notEqual(screenStored.keyHash,screenKey.key);assert.ok(!JSON.stringify(screenStored).includes(screenKey.key));
+ // Make arrival order deliberately differ from both zone order and name order.
+ const delegateCollection=await collection('council_delegates'),clock=Date.now();
+ await delegateCollection.updateOne({entryToken:second.entryToken},{$set:{checkedInAt:new Date(clock-60000)}});
+ await delegateCollection.updateOne({entryToken:entry.entryToken},{$set:{checkedInAt:new Date(clock-30000)}});
+ await delegateCollection.updateOne({_id:legacyId},{$set:{checkedInAt:new Date(clock-10000)}});
  const [rosterStatus,roster]=await screenRequest(screenKey.key);assert.equal(rosterStatus,200);
  assert.equal(roster.items.length,4);assert.ok(roster.items.every(d=>Object.keys(d).sort().join(',')==='name,zone'));
+ assert.deepEqual(roster.items.map(d=>d.name),['=Second delegate','Test delegate','Existing delegate','Unmatched legacy']);
  assert.deepEqual(roster.items.find(d=>d.name==='Existing delegate'),{name:'Existing delegate',zone:'Bausher'});
  assert.deepEqual((await screenRequest(undefined,owner))[1],roster);
  assert.equal((await fetch(base+'/api/admin/council',{headers:{'X-Council-Screen-Key':screenKey.key}})).status,401);
@@ -109,6 +115,7 @@ async function run(){
  assert.equal((await req('/api/admin/council/invalid','DELETE',undefined,owner))[0],404);
  const [reset,corrected]=await req(attendance,'PATCH',{status:'registered'},owner);
  assert.equal(reset,200);assert.equal(corrected.checkedInAt,null);assert.equal(corrected.status,'registered');
+ assert.deepEqual((await screenRequest(undefined,owner))[1].items.map(d=>d.name),['=Second delegate','Existing delegate','Test delegate','Unmatched legacy']);
  const [,resetTotals]=await req(registration+'/totals');
  assert.deepEqual([resetTotals.registered,resetTotals.participated],[4,2]);
  assert.deepEqual(resetTotals.zones.find(z=>z.zone==='Muscat'),{zone:'Muscat',registered:1,participated:0});
@@ -119,6 +126,7 @@ async function run(){
  await req(attendance,'PATCH',{status:'registered'},owner);
  const [marked,manual]=await req(attendance,'PATCH',{status:'participated'},owner);
  assert.equal(marked,200);assert.equal(manual.status,'participated');assert.ok(manual.checkedInAt);
+ assert.deepEqual((await screenRequest(undefined,owner))[1].items.map(d=>d.name),['=Second delegate','Existing delegate','Test delegate','Unmatched legacy']);
  assert.equal((await req(attendance,'PATCH',{status:'participated'},owner))[1].checkedInAt,manual.checkedInAt);
  assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[1].status,'already_in');
  const [,manualTotals]=await req(registration+'/totals');assert.deepEqual([manualTotals.registered,manualTotals.participated],[4,3]);
@@ -188,15 +196,16 @@ async function run(){
  function fire(ms){const item=[...timers].find(([,v])=>v.ms===ms);assert.ok(item,'Missing slideshow timer '+ms);timers.delete(item[0]);item[1].fn();}
  function visibleNames(){return displayNode('name-slide-grid').children.map(d=>d.children[0].textContent);}
  assert.equal(displayNode('graph-heading').hidden,false);assert.equal(displayNode('name-slide').hidden,true);
- fire(15000);assert.equal(displayNode('graph-heading').hidden,true);assert.deepEqual(visibleNames(),sequence.slice(0,12).map(d=>d.name));
+ fire(15000);await tick();assert.equal(displayNode('graph-heading').hidden,true);assert.deepEqual(visibleNames(),sequence.slice(0,12).map(d=>d.name));
  fire(8000);assert.deepEqual(visibleNames(),sequence.slice(12,24).map(d=>d.name));
  fire(8000);assert.deepEqual(visibleNames(),['Delegate 25']);
  fire(8000);assert.equal(displayNode('name-slide').hidden,true);assert.equal(displayNode('graph-heading').hidden,false);
- fire(15000);assert.deepEqual(visibleNames(),sequence.slice(0,12).map(d=>d.name));
+ // Arrival order changed just before a new cycle; refresh immediately before showing it.
+ sequence=[sequence[24],...sequence.slice(0,24)];fire(15000);await tick();assert.deepEqual(visibleNames(),sequence.slice(0,12).map(d=>d.name));
  displayNode('slideshow-pause').onclick();assert.ok(![...timers.values()].some(t=>t.ms===8000));
  displayNode('slideshow-pause').onclick();assert.ok([...timers.values()].some(t=>t.ms===8000));
  // Access revocation clears all displayed names and returns to public graph.
  active=false;pollRoster();await tick();assert.equal(displayNode('name-slide').hidden,true);assert.equal(displayNode('graph-heading').hidden,false);assert.deepEqual(visibleNames(),[]);assert.equal(displayNode('slideshow-controls').hidden,true);
- console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared zone totals, owner-only attendance reset, manual check-in, deletion and CSV, QR encoder/decoder round-trip, camera release / explicit restart, delegate management confirmations, independent name-only presentation access and complete slideshow cycle.');
+ console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared zone totals, owner-only attendance reset, manual check-in, deletion and CSV, QR encoder/decoder round-trip, camera release / explicit restart, delegate management confirmations, independent name-only presentation access arrival order, and complete slideshow cycle.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());
