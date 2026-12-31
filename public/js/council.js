@@ -620,6 +620,7 @@ async function setupOrganizer() {
     previous.addEventListener('click', () => changePage('previous'));
     next.addEventListener('click', () => changePage('next'));
     void setupReceptionAccess();
+    void setupPresentationAccess();
     setInterval(()=>{
       if(document.hidden||loading||mutationPending)return;
       loading=true;
@@ -659,6 +660,36 @@ async function setupReceptionAccess() {
     };
     $('copy-access-code').onclick=()=>copy($('access-code').textContent);
   }catch(error){status.textContent=error.message;}
+}
+
+async function setupPresentationAccess(){
+  const endpoint='/api/admin/council/presentation-access';
+  const panel=$('presentation-access-panel'),status=$('presentation-access-status'),generate=$('generate-presentation'),revoke=$('revoke-presentation'),link=$('presentation-link'),linkPanel=$('presentation-link-panel');
+  let configured=false;
+  function update(value){configured=value;generate.textContent=value?'Reset screen link':'Generate screen link';revoke.hidden=!value;}
+  function clear(){link.value='';$('open-presentation').removeAttribute('href');linkPanel.hidden=true;}
+  try{
+    update((await request(endpoint)).configured);panel.hidden=false;
+    generate.onclick=async()=>{
+      if(configured&&!confirm('Reset the private presentation link? Existing shared links will stop showing delegate names.'))return;
+      generate.disabled=revoke.disabled=true;
+      try{
+        const {key}=await request(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+        const url=new URL('/annual-council?view=dashboard',location.origin);url.hash='screen='+key;
+        link.value=url.href;$('open-presentation').href=url.href;linkPanel.hidden=false;update(true);status.textContent='Screen link created. Share it privately with the event display team.';
+      }catch(error){status.textContent=error.message;}finally{generate.disabled=revoke.disabled=false;}
+    };
+    revoke.onclick=async()=>{
+      if(!confirm('Revoke the shared presentation link and stop names on non-owner screens?'))return;
+      generate.disabled=revoke.disabled=true;
+      try{await request(endpoint,{method:'DELETE'});clear();update(false);status.textContent='Shared screen link revoked.';}
+      catch(error){status.textContent=error.message;}finally{generate.disabled=revoke.disabled=false;}
+    };
+    $('copy-presentation').onclick=async()=>{
+      try{await navigator.clipboard.writeText(link.value);status.textContent='Screen link copied.';}
+      catch{link.select();status.textContent='Copy the selected link manually.';}
+    };
+  }catch(error){status.textContent=error.message;panel.hidden=false;}
 }
 
 async function setupReceptionPage(){
@@ -784,9 +815,86 @@ function renderZoneChart(zones,format){
   }
   chart.replaceChildren(fragment);
 }
+// The public view continues to expose only aggregate totals. The roster is
+// fetched only with owner authentication or the independent screen credential.
+function setupNameSlideshow(){
+  const graph=[$('graph-heading'),$('graph-metrics'),$('graph-zones')],slide=$('name-slide'),grid=$('name-slide-grid');
+  const controls=$('slideshow-controls'),pause=$('slideshow-pause'),next=$('slideshow-next');
+  const key=new URLSearchParams(location.hash.slice(1)).get('screen')||'';
+  const graphDuration=15000,nameDuration=8000,refreshInterval=10000;
+  let latest=[],cycle=[],cursor=0,shownFrom=0,mode='graph',paused=false,timer,authorized=false,loading=false,stopped=false;
+  const pageSize=()=>window.innerWidth>1000?(window.innerHeight<650?9:12):window.innerWidth>600?8:4;
+  const clearTimer=()=>{if(timer!==undefined)clearTimeout(timer);timer=undefined;};
+  function schedule(delay){clearTimer();if(authorized&&latest.length&&!paused&&!document.hidden)timer=setTimeout(advance,delay);}
+  function showGraph(){
+    mode='graph';cycle=[];cursor=0;shownFrom=0;
+    for(const item of graph)item.hidden=false;slide.hidden=true;grid.replaceChildren();
+    schedule(graphDuration);
+  }
+  function showNames(start=cursor){
+    if(!cycle.length||start>=cycle.length){showGraph();return;}
+    mode='names';shownFrom=start;const end=Math.min(start+pageSize(),cycle.length);
+    const fragment=document.createDocumentFragment();
+    for(const row of cycle.slice(start,end)){
+      const card=document.createElement('article');card.className='name-card';
+      const name=document.createElement('strong');name.className='name-card-name'+(row.name.length>70?' very-long-name':row.name.length>42?' long-name':'');name.textContent=row.name;
+      const zone=document.createElement('span');zone.className='name-card-zone';zone.textContent=row.zone;
+      card.append(name,zone);fragment.append(card);
+    }
+    grid.replaceChildren(fragment);
+    $('name-slide-count').textContent=`${cycle.length} registered`;
+    $('name-slide-page').textContent=`Delegates ${start+1}–${end} of ${cycle.length}`;
+    for(const item of graph)item.hidden=true;slide.hidden=false;
+    cursor=end;schedule(nameDuration);
+  }
+  function advance(){
+    if(!authorized||!latest.length){showGraph();return;}
+    if(mode==='graph'){cycle=latest.slice();cursor=0;showNames();}
+    else if(cursor>=cycle.length)showGraph();else showNames();
+  }
+  function disable(){
+    authorized=false;latest=[];cycle=[];paused=false;pause.textContent='Pause slides';pause.setAttribute('aria-pressed','false');
+    controls.hidden=true;showGraph();
+  }
+  function removed(before,after){
+    const counts=new Map();
+    for(const row of after){const k=JSON.stringify([row.name,row.zone]);counts.set(k,(counts.get(k)||0)+1);}
+    for(const row of before){const k=JSON.stringify([row.name,row.zone]);const n=counts.get(k)||0;if(!n)return true;counts.set(k,n-1);}
+    return false;
+  }
+  async function refreshRoster(){
+    if(stopped||loading)return;loading=true;
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),7000);
+    try{
+      const body=await request('/api/council/presentation',{headers:key?{'X-Council-Screen-Key':key}:{},signal:controller.signal});
+      if(!Array.isArray(body.items)||body.items.some(d=>typeof d.name!=='string'||typeof d.zone!=='string'))throw new Error('Invalid roster');
+      const previouslyAuthorized=authorized,wasEmpty=!latest.length;
+      const hasRemoved=removed(cycle,body.items);
+      latest=body.items;authorized=true;controls.hidden=!latest.length;
+      if(!latest.length){showGraph();return;}
+      if(!previouslyAuthorized||wasEmpty||hasRemoved)showGraph();
+      // New registrants enter the next full cycle; an unchanged roster never
+      // interrupts the current cycle. Removed names are discarded immediately.
+    }catch(error){disable();if(error.status===401)stopped=true;}
+    finally{clearTimeout(timeout);loading=false;}
+  }
+  pause.onclick=()=>{
+    paused=!paused;pause.textContent=paused?'Resume slides':'Pause slides';pause.setAttribute('aria-pressed',String(paused));
+    if(paused)clearTimer();else schedule(mode==='graph'?graphDuration:nameDuration);
+  };
+  next.onclick=()=>advance();
+  window.addEventListener('resize',()=>{if(mode==='names')showNames(shownFrom);});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){clearTimer();return;}
+    // Revalidate access before showing the names again after the tab resumes.
+    if(authorized)showGraph();void refreshRoster();
+  });
+  void refreshRoster();setInterval(()=>{if(!document.hidden)void refreshRoster();},refreshInterval);
+}
 function setupAttendanceScreen(){
   document.body.classList.add('dashboard-view');$('attendance-screen').hidden=false;
   document.title='Annual Council · Live Attendance';const display=$('attendance-screen');
+  setupNameSlideshow();
   const format=new Intl.NumberFormat('en-GB');let loading=false,zoneSignature='';
   async function refresh(){
     if(loading)return;loading=true;

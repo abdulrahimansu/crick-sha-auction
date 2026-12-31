@@ -337,3 +337,27 @@ body.reception-view .masthead .council-brand .kcf-brand{width:88px}
   .registration-view .registration-event p{font-size:.75rem}
   .registration-view #registration,.registration-view #confirmation{padding:28px clamp(18px,5vw,38px) 35px}
 }
+
+/* Live conference display: preserve the attendance view and alternate with a
+   high-contrast, presentation-size roster. Only name and zone are displayed. */
+#presentation-link{font:inherit;font-size:.85rem;padding:10px 12px;border:1px solid #a6bcaf;border-radius:7px;width:100%;background:#fff;color:#173d31}
+.slideshow-controls{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.slideshow-controls .screen-button{font-size:12px;white-space:nowrap}
+.name-slide{min-height:0;flex:1;display:flex;flex-direction:column;gap:clamp(12px,2vh,24px);padding:clamp(17px,2vw,30px);border:1px solid #7d9f7955;border-radius:16px;background:linear-gradient(145deg,#173c31,#102f27);animation:name-slide-enter .35s ease-out}
+@keyframes name-slide-enter{from{opacity:.35;transform:translateY(4px)}to{opacity:1;transform:none}}
+.name-slide-head{display:flex;align-items:end;justify-content:space-between;gap:15px;flex-wrap:wrap;border-bottom:1px solid #adc19b4f;padding-bottom:13px}
+.name-slide-head p{color:#e8ce80;font-size:clamp(11px,1.1vw,16px);font-weight:800;letter-spacing:.12em}
+.name-slide-head h2{font:500 clamp(28px,3.3vw,50px)/1.1 Georgia,serif;color:#fff6df;margin-top:5px}
+.name-slide-count{font-size:clamp(14px,1.4vw,22px);font-weight:700;color:#d9e8d6;white-space:nowrap}
+.name-slide-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(clamp(88px,12vh,145px),1fr);gap:clamp(9px,1.1vw,17px);flex:1;align-content:start}
+.name-card{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:7px;padding:clamp(13px,1.5vw,23px);border:1px solid #a9ba9c66;border-left:5px solid #dfc67e;border-radius:12px;background:linear-gradient(145deg,#f4f5e9,#e2ebdd);color:#153d30}
+.name-card-name{font-size:clamp(17px,1.9vw,30px);line-height:1.22;font-weight:780;overflow-wrap:anywhere}
+.name-card-zone{font-size:clamp(13px,1.25vw,21px);font-weight:650;color:#40664f}
+.name-slide-bottom{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:clamp(11px,1.1vw,16px);color:#c3d3be}
+.name-slide-bottom span:first-child{font-weight:750;color:#f7e4a2}
+@media(max-width:1000px){.name-slide-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(76px,1fr)}}
+@media(max-width:600px){.name-slide-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(66px,1fr);gap:7px}.name-slide{padding:13px}.name-slide-head h2{font-size:27px}.name-card{padding:10px 13px;gap:3px}.name-slide-bottom{flex-direction:column;align-items:start;gap:3px}.slideshow-controls{justify-content:start}}
+@media(prefers-reduced-motion:reduce){.name-slide{animation:none}}
+
+.name-card-name.long-name{font-size:clamp(15px,1.5vw,25px)}
+.name-card-name.very-long-name{font-size:clamp(14px,1.25vw,21px)}

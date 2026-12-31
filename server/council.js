@@ -1,6 +1,6 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
+const { randomUUID, randomBytes, createHash, timingSafeEqual } = require('node:crypto');
 const { collection } = require('./db');
 const { HttpError } = require('./errors');
 
@@ -143,6 +143,40 @@ function zoneKey(value){
   const key=zoneName(value).toLowerCase().replace(/^zone\s+|\s+zone$/g,'').trim();
   return ['bawshar','bousher','bosher','bausher'].includes(key)?'bausher':key;
 }
+// Dedicated read-only presentation credential; never grants reception or admin
+// access. Store only the hash and allow the owner to rotate/revoke the link.
+const screenSettings=()=>collection('council_reception_settings');
+const screenHash=value=>createHash('sha256').update(value).digest('hex');
+async function presentationConfigured(){
+  const doc=await (await screenSettings()).findOne({_id:'presentation'},{projection:{keyHash:1}});
+  return {configured:!!doc?.keyHash};
+}
+async function createPresentation(){
+  const key=randomBytes(32).toString('base64url');
+  await (await screenSettings()).updateOne({_id:'presentation'},{$set:{keyHash:screenHash(key),updatedAt:new Date()}},{upsert:true});
+  return {key};
+}
+async function revokePresentation(){
+  await (await screenSettings()).updateOne({_id:'presentation'},{$set:{keyHash:null,updatedAt:new Date()}});
+  return {configured:false};
+}
+async function presentationAuthorized(key){
+  if(typeof key!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(key))return false;
+  const doc=await (await screenSettings()).findOne({_id:'presentation'},{projection:{keyHash:1}});
+  if(typeof doc?.keyHash!=='string'||!/^[0-9a-f]{64}$/.test(doc.keyHash))return false;
+  return timingSafeEqual(Buffer.from(doc.keyHash,'hex'),Buffer.from(screenHash(key),'hex'));
+}
+async function presentationRoster(){
+  const delegates=await collection('council_delegates');
+  const rows=await delegates.find({},{projection:{_id:0,name:1,zone:1}}).toArray();
+  const normalized=rows.map(row=>({
+    name:typeof row.name==='string'?row.name.trim():'',
+    zone:ZONES.find(z=>zoneKey(z)===zoneKey(row.zone))||zoneName(row.zone)||'Not specified'
+  })).filter(row=>row.name);
+  const zoneIndex=zone=>{const i=ZONES.indexOf(zone);return i<0?ZONES.length:i;};
+  normalized.sort((a,b)=>zoneIndex(a.zone)-zoneIndex(b.zone)||a.zone.localeCompare(b.zone)||a.name.localeCompare(b.name));
+  return {items:normalized};
+}
 async function totals() {
   const delegates=await collection('council_delegates');
   // Aggregate by zone once, then sum the same rows for the overall totals.
@@ -160,4 +194,4 @@ async function totals() {
   if(other.registered)zones.push(other);
   return {registered,participated,zones,updatedAt:new Date().toISOString()};
 }
-module.exports = { register, list, photo, ensureEntryPass, checkIn, setAttendance, remove, totals, exportCsv };
+module.exports = { register, list, photo, ensureEntryPass, checkIn, setAttendance, remove, totals, exportCsv, presentationConfigured, createPresentation, revokePresentation, presentationAuthorized, presentationRoster };

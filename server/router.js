@@ -157,6 +157,13 @@ async function adminRoute(req, res, parts, method, query) {
     if(method==='POST')return send(res,201,await councilReception.generateCode());
     if(method==='DELETE')return send(res,200,await councilReception.revoke());
   }
+  if(first==='council' && id==='presentation-access' && parts.length===3){
+    snackifyMutation(req,method);
+    if(method==='GET')return send(res,200,await council.presentationConfigured());
+    if(method==='POST')return send(res,201,await council.createPresentation());
+    if(method==='DELETE')return send(res,200,await council.revokePresentation());
+    return send(res,404,{error:'Not found.'});
+  }
   if(first==='council' && action==='entry-pass' && parts.length===4 && method==='POST'){
     snackifyMutation(req,method);
     return send(res,200,await council.ensureEntryPass(id));
@@ -404,6 +411,11 @@ async function handle(req, res) {
     }
     if(parts[0]==='council' && parts[1]==='totals' && parts.length===2 && method==='GET')
       return send(res,200,await council.totals());
+    if(parts[0]==='council' && parts[1]==='presentation' && parts.length===2 && method==='GET'){
+      if(sessions.read(req)?.role!==sessions.OWNER&&!await council.presentationAuthorized(req.headers['x-council-screen-key']))
+        return send(res,401,{error:'Presentation access required.'});
+      return send(res,200,await council.presentationRoster());
+    }
     if(parts[0]==='council' && parts[1]==='reception' && parts.length===3){
       snackifyMutation(req,method);
       if(parts[2]==='me' && method==='GET')return send(res,200,{signedIn:await councilReception.authorized(req),owner:councilReception.owner(req)});
