@@ -38,6 +38,7 @@ async function run(){
  const [created,entry]=await req(registration,'POST',payload);assert.equal(created,201);assert.ok(entry.entryToken);assert.notEqual(entry.entryToken,payload.id);
  const [retry,again]=await req(registration,'POST',payload);assert.equal(retry,201);assert.equal(again.entryToken,entry.entryToken);
  const [,second]=await req(registration,'POST',{...payload,id:crypto.randomUUID(),name:'=Second delegate',zone:'Sohar'});assert.notEqual(second.entryToken,entry.entryToken);
+ assert.deepEqual((await req(registration+'/presentation','GET',undefined,owner))[1],{items:[]});
  assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken}))[0],401);
  assert.equal((await req(access,'POST',{},customer))[0],401);
  const [generated,credentials]=await req(access,'POST',{},owner);assert.equal(generated,201);assert.equal(credentials.code.length,12);
@@ -89,8 +90,8 @@ async function run(){
  await delegateCollection.updateOne({entryToken:entry.entryToken},{$set:{checkedInAt:new Date(clock-30000)}});
  await delegateCollection.updateOne({_id:legacyId},{$set:{checkedInAt:new Date(clock-10000)}});
  const [rosterStatus,roster]=await screenRequest(screenKey.key);assert.equal(rosterStatus,200);
- assert.equal(roster.items.length,4);assert.ok(roster.items.every(d=>Object.keys(d).sort().join(',')==='name,zone'));
- assert.deepEqual(roster.items.map(d=>d.name),['=Second delegate','Test delegate','Existing delegate','Unmatched legacy']);
+ assert.equal(roster.items.length,3);assert.ok(roster.items.every(d=>Object.keys(d).sort().join(',')==='name,zone'));
+ assert.deepEqual(roster.items.map(d=>d.name),['=Second delegate','Test delegate','Existing delegate']);
  assert.deepEqual(roster.items.find(d=>d.name==='Existing delegate'),{name:'Existing delegate',zone:'Bausher'});
  assert.deepEqual((await screenRequest(undefined,owner))[1],roster);
  assert.equal((await fetch(base+'/api/admin/council',{headers:{'X-Council-Screen-Key':screenKey.key}})).status,401);
@@ -115,7 +116,7 @@ async function run(){
  assert.equal((await req('/api/admin/council/invalid','DELETE',undefined,owner))[0],404);
  const [reset,corrected]=await req(attendance,'PATCH',{status:'registered'},owner);
  assert.equal(reset,200);assert.equal(corrected.checkedInAt,null);assert.equal(corrected.status,'registered');
- assert.deepEqual((await screenRequest(undefined,owner))[1].items.map(d=>d.name),['=Second delegate','Existing delegate','Test delegate','Unmatched legacy']);
+ assert.deepEqual((await screenRequest(undefined,owner))[1].items.map(d=>d.name),['=Second delegate','Existing delegate']);
  const [,resetTotals]=await req(registration+'/totals');
  assert.deepEqual([resetTotals.registered,resetTotals.participated],[4,2]);
  assert.deepEqual(resetTotals.zones.find(z=>z.zone==='Muscat'),{zone:'Muscat',registered:1,participated:0});
@@ -126,7 +127,7 @@ async function run(){
  await req(attendance,'PATCH',{status:'registered'},owner);
  const [marked,manual]=await req(attendance,'PATCH',{status:'participated'},owner);
  assert.equal(marked,200);assert.equal(manual.status,'participated');assert.ok(manual.checkedInAt);
- assert.deepEqual((await screenRequest(undefined,owner))[1].items.map(d=>d.name),['=Second delegate','Existing delegate','Test delegate','Unmatched legacy']);
+ assert.deepEqual((await screenRequest(undefined,owner))[1].items.map(d=>d.name),['=Second delegate','Existing delegate','Test delegate']);
  assert.equal((await req(attendance,'PATCH',{status:'participated'},owner))[1].checkedInAt,manual.checkedInAt);
  assert.equal((await req(rx+'/check-in','POST',{token:entry.entryToken},staff))[1].status,'already_in');
  const [,manualTotals]=await req(registration+'/totals');assert.deepEqual([manualTotals.registered,manualTotals.participated],[4,3]);
@@ -188,15 +189,16 @@ async function run(){
  const displayNodes=new Map();
  function el(tag){return {tag,children:[],hidden:false,textContent:'',className:'',attributes:{},append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children.flatMap(n=>n.tag==='fragment'?n.children:[n]);},setAttribute(k,v){this.attributes[k]=v;}};}
  function displayNode(id){if(!displayNodes.has(id))displayNodes.set(id,el(id));return displayNodes.get(id);}
- let sequence=Array.from({length:25},(_,i)=>({name:'Delegate '+(i+1),zone:i%2?'Muscat':'Sohar'})),active=true,timerId=0,pollRoster;
+ let sequence=[],active=true,timerId=0,pollRoster;
  const timers=new Map();
  const displayClient={console,URLSearchParams,AbortController,location:{search:'?view=test',hash:'#screen='+screenKey.key},innerWidth:1920,innerHeight:1080,document:{hidden:false,getElementById:displayNode,createElement:el,createDocumentFragment:()=>el('fragment'),addEventListener(){}},addEventListener(){},setTimeout(fn,ms){const id=++timerId;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},setInterval(fn,ms){assert.equal(ms,10000);pollRoster=fn;return 1;},fetch:async(url,opts)=>{assert.equal(url,'/api/council/presentation');assert.equal(opts.headers['X-Council-Screen-Key'],screenKey.key);return {ok:active,status:active?200:401,json:async()=>active?{items:sequence}:{error:'Presentation access required.'}};}};
  displayClient.window=displayClient;vm.createContext(displayClient);vm.runInContext(fs.readFileSync(require.resolve('../public/js/council.js'),'utf8').replace(/^import[^\n]*\n/,'').replace('else setupRegistration();','else {};'),displayClient);
  vm.runInContext('setupNameSlideshow()',displayClient);await tick();
  function fire(ms){const item=[...timers].find(([,v])=>v.ms===ms);assert.ok(item,'Missing slideshow timer '+ms);timers.delete(item[0]);item[1].fn();}
  function visibleNames(){return displayNode('name-slide-grid').children.map(d=>d.children[0].textContent);}
- assert.equal(displayNode('graph-heading').hidden,false);assert.equal(displayNode('name-slide').hidden,true);
- fire(15000);await tick();assert.equal(displayNode('graph-heading').hidden,true);assert.deepEqual(visibleNames(),sequence.slice(0,12).map(d=>d.name));
+ assert.equal(displayNode('graph-heading').hidden,false);assert.equal(displayNode('name-slide').hidden,true);assert.equal(displayNode('slideshow-controls').hidden,true);assert.ok(![...timers.values()].some(t=>t.ms===15000));
+ sequence=Array.from({length:25},(_,i)=>({name:'Delegate '+(i+1),zone:i%2?'Muscat':'Sohar'}));pollRoster();await tick();
+ fire(15000);await tick();assert.equal(displayNode('graph-heading').hidden,true);assert.deepEqual(visibleNames(),sequence.slice(0,12).map(d=>d.name));assert.equal(displayNode('name-slide-count').textContent,'25 checked in');
  fire(8000);assert.deepEqual(visibleNames(),sequence.slice(12,24).map(d=>d.name));
  fire(8000);assert.deepEqual(visibleNames(),['Delegate 25']);
  fire(8000);assert.equal(displayNode('name-slide').hidden,true);assert.equal(displayNode('graph-heading').hidden,false);
@@ -204,8 +206,14 @@ async function run(){
  sequence=[sequence[24],...sequence.slice(0,24)];fire(15000);await tick();assert.deepEqual(visibleNames(),sequence.slice(0,12).map(d=>d.name));
  displayNode('slideshow-pause').onclick();assert.ok(![...timers.values()].some(t=>t.ms===8000));
  displayNode('slideshow-pause').onclick();assert.ok([...timers.values()].some(t=>t.ms===8000));
+ // Resetting a displayed attendee excludes them on the next refresh.
+ const resetName=sequence[0].name;sequence=sequence.slice(1);pollRoster();await tick();assert.equal(displayNode('name-slide').hidden,true);assert.deepEqual(visibleNames(),[]);
+ fire(15000);await tick();assert.ok(!visibleNames().includes(resetName));
+ // If no one remains checked in, stay on the dashboard.
+ const saved=sequence;sequence=[];pollRoster();await tick();assert.equal(displayNode('name-slide').hidden,true);assert.equal(displayNode('slideshow-controls').hidden,true);assert.ok(![...timers.values()].some(t=>t.ms===15000));
+ sequence=saved;pollRoster();await tick();fire(15000);await tick();assert.equal(displayNode('name-slide').hidden,false);
  // Access revocation clears all displayed names and returns to public graph.
  active=false;pollRoster();await tick();assert.equal(displayNode('name-slide').hidden,true);assert.equal(displayNode('graph-heading').hidden,false);assert.deepEqual(visibleNames(),[]);assert.equal(displayNode('slideshow-controls').hidden,true);
- console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared zone totals, owner-only attendance reset, manual check-in, deletion and CSV, QR encoder/decoder round-trip, camera release / explicit restart, delegate management confirmations, independent name-only presentation access arrival order, and complete slideshow cycle.');
+ console.log('PASS: automatic unique registration QR, safe retries, simultaneous scans, duplicate prevention, denied invalid QR, separate staff authentication, revoke/reset, legacy reprint, shared zone totals, owner-only attendance reset, manual check-in, deletion and CSV, QR encoder/decoder round-trip, camera release / explicit restart, delegate management confirmations, independent name-only presentation access, checked-in-only arrival order, empty roster and attendance reset, and complete slideshow cycle.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

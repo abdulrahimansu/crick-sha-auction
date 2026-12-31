@@ -842,7 +842,7 @@ function setupNameSlideshow(){
       card.append(name,zone);fragment.append(card);
     }
     grid.replaceChildren(fragment);
-    $('name-slide-count').textContent=`${cycle.length} registered`;
+    $('name-slide-count').textContent=`${cycle.length} checked in`;
     $('name-slide-page').textContent=`Delegates ${start+1}–${end} of ${cycle.length}`;
     for(const item of graph)item.hidden=true;slide.hidden=false;
     cursor=end;schedule(nameDuration);
@@ -885,9 +885,9 @@ function setupNameSlideshow(){
         latest=body.items;authorized=true;controls.hidden=!latest.length;
         if(!latest.length){showGraph();return;}
         if(!previouslyAuthorized||wasEmpty||hasRemoved)showGraph();
-        // Arrivals and new registrants are ordered in the next complete cycle;
+        // New arrivals are included in the next complete cycle;
         // don't restart for every check-in, or later names may never be shown.
-        // Removed names are discarded immediately.
+        // Reset or deleted check-ins are discarded immediately when refreshed.
       }catch(error){disable();if(error.status===401)stopped=true;}
       finally{clearTimeout(timeout);rosterTask=undefined;}
     })();
