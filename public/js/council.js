@@ -152,12 +152,12 @@ async function delegatePoster(delegate, source, includePhone = false) {
   try { await Promise.all([wordmark.decode(),emblem.decode()]); } catch { throw new Error('The KCF branding could not be loaded for the poster.'); }
   const ctx = canvas.getContext('2d');
 
-  // Exact warm gold sampled from the opaque KCF wordmark (#FFE3A1).
-  // A forest-green logo plate preserves the original gold lettering's contrast.
-  const brandGold = '#ffe3a1';
-  ctx.fillStyle = brandGold;
+  // Royal blue sampled from the lettering of the official KCF emblem.
+  // Keep the original gold wordmark; use a navy plate and light text for contrast.
+  const brandBlue = '#264ca4';
+  ctx.fillStyle = brandBlue;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#b98a39';
+  ctx.strokeStyle = '#b9d4ff';
   ctx.lineWidth = 2;
   ctx.strokeRect(28, 28, 1024, canvas.height - 56);
 
@@ -176,7 +176,7 @@ async function delegatePoster(delegate, source, includePhone = false) {
   const wordmarkWidth = 330;
   const wordmarkHeight = wordmarkWidth * wordmark.naturalHeight / wordmark.naturalWidth;
   const emblemSize=148,brandGap=28,brandLeft=(canvas.width-emblemSize-wordmarkWidth-brandGap)/2,brandY=53;
-  ctx.fillStyle='#123c31';
+  ctx.fillStyle='#172b64';
   if(typeof ctx.roundRect==='function'){
     ctx.beginPath();
     ctx.roundRect(brandLeft-30,brandY-17,emblemSize+wordmarkWidth+brandGap+60,emblemSize+34,22);
@@ -184,15 +184,15 @@ async function delegatePoster(delegate, source, includePhone = false) {
   }else ctx.fillRect(brandLeft-30,brandY-17,emblemSize+wordmarkWidth+brandGap+60,emblemSize+34);
   ctx.drawImage(emblem,brandLeft,brandY,emblemSize,emblemSize);
   ctx.drawImage(wordmark,brandLeft+emblemSize+brandGap,brandY+(emblemSize-wordmarkHeight)/2,wordmarkWidth,wordmarkHeight);
-  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 260, 880, '700 26px system-ui', '#2b5442');
-  posterText(ctx, 'Annual Council', 540, 340, 900, '700 66px Georgia', '#123c31');
+  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 260, 880, '700 26px system-ui', '#e8f1ff');
+  posterText(ctx, 'Annual Council', 540, 340, 900, '700 66px Georgia', '#ffffff');
 
   const cx = 540, cy = 619, radius = 232;
-  ctx.fillStyle = '#fff9e8';
+  ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(cx, cy, radius + 17, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.strokeStyle = '#c79c4b';
+  ctx.strokeStyle = '#b9d4ff';
   ctx.lineWidth = 6;
   ctx.stroke();
 
@@ -206,9 +206,9 @@ async function delegatePoster(delegate, source, includePhone = false) {
   ctx.drawImage(image, sx, sy, side, side, cx - radius, cy - radius, radius * 2, radius * 2);
   ctx.restore();
 
-  posterText(ctx, 'DELEGATE', 540, 934, 780, '700 29px system-ui', '#684710');
-  posterText(ctx, delegate.name, 540, 1009, 876, '700 61px Georgia', '#10392d');
-  ctx.strokeStyle = '#c79c4b';
+  posterText(ctx, 'DELEGATE', 540, 934, 780, '700 29px system-ui', '#e5efff');
+  posterText(ctx, delegate.name, 540, 1009, 876, '700 61px Georgia', '#ffffff');
+  ctx.strokeStyle = '#b9d4ff';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(136, 1048);
@@ -218,27 +218,27 @@ async function delegatePoster(delegate, source, includePhone = false) {
   const facts = [['ZONE', delegate.zone], ['SECTOR', delegate.sector], ['UNIT', delegate.unit]];
   facts.forEach(([label, value], index) => {
     const x = 248 + index * 292;
-    posterText(ctx, label, x, 1135, 250, '700 23px system-ui', '#684710');
-    posterText(ctx, value, x, 1194, 250, '600 32px system-ui', '#10392d');
+    posterText(ctx, label, x, 1135, 250, '700 23px system-ui', '#e5efff');
+    posterText(ctx, value, x, 1194, 250, '600 32px system-ui', '#ffffff');
   });
   if (includePhone) {
-    posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', '#684710');
-    posterText(ctx, delegate.phone, 540, 1346, 760, '600 32px system-ui', '#10392d');
+    posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', '#e5efff');
+    posterText(ctx, delegate.phone, 540, 1346, 760, '600 32px system-ui', '#ffffff');
   }
-  ctx.fillStyle = '#fff6dc';
+  ctx.fillStyle = '#f0f5ff';
   ctx.fillRect(110, eventTop, 860, 360);
-  posterText(ctx, 'DATE', 370, eventTop + 48, 420, '700 21px system-ui', '#684710');
-  posterText(ctx, councilEvent.date || 'To be confirmed', 370, eventTop + 87, 420, '600 32px system-ui', '#10392d');
-  posterText(ctx, 'TIME', 370, eventTop + 139, 420, '700 21px system-ui', '#684710');
-  posterText(ctx, councilEvent.time || 'To be confirmed', 370, eventTop + 178, 420, '600 32px system-ui', '#10392d');
-  posterText(ctx, 'VENUE', 370, eventTop + 230, 420, '700 21px system-ui', '#684710');
-  posterText(ctx, councilEvent.venue || 'To be confirmed', 370, eventTop + 269, 420, '600 32px system-ui', '#10392d');
+  posterText(ctx, 'DATE', 370, eventTop + 48, 420, '700 21px system-ui', '#264ca4');
+  posterText(ctx, councilEvent.date || 'To be confirmed', 370, eventTop + 87, 420, '600 32px system-ui', '#172b64');
+  posterText(ctx, 'TIME', 370, eventTop + 139, 420, '700 21px system-ui', '#264ca4');
+  posterText(ctx, councilEvent.time || 'To be confirmed', 370, eventTop + 178, 420, '600 32px system-ui', '#172b64');
+  posterText(ctx, 'VENUE', 370, eventTop + 230, 420, '700 21px system-ui', '#264ca4');
+  posterText(ctx, councilEvent.venue || 'To be confirmed', 370, eventTop + 269, 420, '600 32px system-ui', '#172b64');
   await loadQr();
   drawEntryQr(ctx,delegate.entryToken,638,eventTop+18,308);
-  posterText(ctx,'SCAN AT RECEPTION',792,eventTop+350,310,'700 18px system-ui','#10392d');
+  posterText(ctx,'SCAN AT RECEPTION',792,eventTop+350,310,'700 18px system-ui','#172b64');
 
   const footer = canvas.height - 81;
-  ctx.fillStyle = '#175443';
+  ctx.fillStyle = '#172b64';
   ctx.fillRect(28, footer, 1024, 53);
   // Reuse the approved rounded KCF wordmark so the footer remains consistent
   // across browsers even when the Cooper Black font is not installed.
@@ -248,7 +248,7 @@ async function delegatePoster(delegate, source, includePhone = false) {
   const footerTextWidth=ctx.measureText(footerText).width;
   const footerLeft=(canvas.width-footerLogoWidth-footerGap-footerTextWidth)/2;
   ctx.drawImage(wordmark,footerLeft,footer+(53-footerLogoHeight)/2,footerLogoWidth,footerLogoHeight);
-  posterText(ctx,footerText,footerLeft+footerLogoWidth+footerGap+footerTextWidth/2,footer+33,916,'700 18px system-ui','#fff1cf');
+  posterText(ctx,footerText,footerLeft+footerLogoWidth+footerGap+footerTextWidth/2,footer+33,916,'700 18px system-ui','#f5f8ff');
   const result = await canvasBlob(canvas);
   if (!result) throw new Error('The browser could not create the poster.');
   return result;
