@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#123c36">
   <title>KCF Oman National Committee · Annual Council</title>
-  <link rel="stylesheet" href="/css/council.css?v=delegate-management-1">
-  <script type="module" src="/js/council.js?v=delegate-management-1"></script>
+  <link rel="stylesheet" href="/css/council.css?v=registration-gold-1">
+  <script type="module" src="/js/council.js?v=registration-gold-1"></script>
 </head>
 <body>
   <main>
@@ -16,15 +16,23 @@
       <p class="committee">Oman National Committee</p>
       <h1>Annual Council</h1>
       <p id="subtitle">Delegate registration</p>
+      <div class="registration-event" aria-label="Event details">
+        <div><span>DATE &amp; TIME</span><strong>Friday, 15 January 2027</strong><p>1:00 PM · Oman time</p></div>
+        <div><span>VENUE</span><strong>Crowne Plaza</strong></div>
+      </div>
     </header>
-    <section id="registration" class="panel" hidden>
+    <section id="registration" class="panel" aria-labelledby="registration-title" hidden>
+      <div class="registration-heading">
+        <h2 id="registration-title">Delegate registration</h2>
+        <p>Complete your details to receive your personal entry badge.</p>
+      </div>
       <form id="delegate-form">
         <div class="fields">
-          <label class="wide">Full name<input name="name" autocomplete="name" maxlength="100" required></label>
+          <label class="wide">Full name<input name="name" autocomplete="name" placeholder="Enter your full name" maxlength="100" required></label>
           <label>Zone<select name="zone" required><option value="" selected disabled>Select your zone</option><option>Muscat</option><option>Bausher</option><option>Sohar</option><option>Nizwa</option><option>Salalah</option><option>Sur</option></select></label>
-          <label>Sector<input name="sector" maxlength="100" required></label>
-          <label>Unit<input name="unit" maxlength="100" required></label>
-          <label>Phone<input type="tel" name="phone" autocomplete="tel" maxlength="30" required></label>
+          <label>Sector<input name="sector" placeholder="Enter your sector" maxlength="100" required></label>
+          <label>Unit<input name="unit" placeholder="Enter your unit" maxlength="100" required></label>
+          <label>Phone<input type="tel" name="phone" autocomplete="tel" placeholder="Enter your phone number" maxlength="30" required></label>
           <label class="wide">Delegate photo<input id="delegate-photo" type="file" name="photo" accept="image/*" required></label>
           <fieldset class="face-crop wide" id="face-crop" hidden>
             <legend>Crop your photo</legend>

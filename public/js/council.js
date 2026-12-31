@@ -152,19 +152,17 @@ async function delegatePoster(delegate, source, includePhone = false) {
   try { await Promise.all([wordmark.decode(),emblem.decode()]); } catch { throw new Error('The KCF branding could not be loaded for the poster.'); }
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#f6f0e1';
+  // Exact warm gold sampled from the opaque KCF wordmark (#FFE3A1).
+  // A forest-green logo plate preserves the original gold lettering's contrast.
+  const brandGold = '#ffe3a1';
+  ctx.fillStyle = brandGold;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const emerald = ctx.createLinearGradient(0, 0, 1080, 820);
-  emerald.addColorStop(0, '#0a291f');
-  emerald.addColorStop(1, '#185c46');
-  ctx.fillStyle = emerald;
-  ctx.fillRect(0, 0, 1080, 792);
-  ctx.strokeStyle = '#dec281';
+  ctx.strokeStyle = '#b98a39';
   ctx.lineWidth = 2;
   ctx.strokeRect(28, 28, 1024, canvas.height - 56);
 
   ctx.save();
-  ctx.globalAlpha = 0.16;
+  ctx.globalAlpha = 0.24;
   for (const center of [0, 1080]) {
     for (let radius = 100; radius <= 250; radius += 24) {
       ctx.beginPath();
@@ -178,13 +176,19 @@ async function delegatePoster(delegate, source, includePhone = false) {
   const wordmarkWidth = 330;
   const wordmarkHeight = wordmarkWidth * wordmark.naturalHeight / wordmark.naturalWidth;
   const emblemSize=148,brandGap=28,brandLeft=(canvas.width-emblemSize-wordmarkWidth-brandGap)/2,brandY=53;
+  ctx.fillStyle='#123c31';
+  if(typeof ctx.roundRect==='function'){
+    ctx.beginPath();
+    ctx.roundRect(brandLeft-30,brandY-17,emblemSize+wordmarkWidth+brandGap+60,emblemSize+34,22);
+    ctx.fill();
+  }else ctx.fillRect(brandLeft-30,brandY-17,emblemSize+wordmarkWidth+brandGap+60,emblemSize+34);
   ctx.drawImage(emblem,brandLeft,brandY,emblemSize,emblemSize);
   ctx.drawImage(wordmark,brandLeft+emblemSize+brandGap,brandY+(emblemSize-wordmarkHeight)/2,wordmarkWidth,wordmarkHeight);
-  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 227, 880, '600 26px system-ui', '#fcf1cf');
-  posterText(ctx, 'Annual Council', 540, 322, 900, '66px Georgia', '#fff9e9');
+  posterText(ctx, 'OMAN NATIONAL COMMITTEE', 540, 260, 880, '700 26px system-ui', '#2b5442');
+  posterText(ctx, 'Annual Council', 540, 340, 900, '700 66px Georgia', '#123c31');
 
   const cx = 540, cy = 619, radius = 232;
-  ctx.fillStyle = '#f6f0e1';
+  ctx.fillStyle = '#fff9e8';
   ctx.beginPath();
   ctx.arc(cx, cy, radius + 17, 0, 2 * Math.PI);
   ctx.fill();
@@ -202,7 +206,7 @@ async function delegatePoster(delegate, source, includePhone = false) {
   ctx.drawImage(image, sx, sy, side, side, cx - radius, cy - radius, radius * 2, radius * 2);
   ctx.restore();
 
-  posterText(ctx, 'DELEGATE', 540, 934, 780, '700 29px system-ui', '#7b5419');
+  posterText(ctx, 'DELEGATE', 540, 934, 780, '700 29px system-ui', '#684710');
   posterText(ctx, delegate.name, 540, 1009, 876, '700 61px Georgia', '#10392d');
   ctx.strokeStyle = '#c79c4b';
   ctx.lineWidth = 2;
@@ -214,20 +218,20 @@ async function delegatePoster(delegate, source, includePhone = false) {
   const facts = [['ZONE', delegate.zone], ['SECTOR', delegate.sector], ['UNIT', delegate.unit]];
   facts.forEach(([label, value], index) => {
     const x = 248 + index * 292;
-    posterText(ctx, label, x, 1135, 250, '700 23px system-ui', '#7b5419');
+    posterText(ctx, label, x, 1135, 250, '700 23px system-ui', '#684710');
     posterText(ctx, value, x, 1194, 250, '600 32px system-ui', '#10392d');
   });
   if (includePhone) {
-    posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', '#7b5419');
+    posterText(ctx, 'PHONE', 540, 1290, 620, '700 23px system-ui', '#684710');
     posterText(ctx, delegate.phone, 540, 1346, 760, '600 32px system-ui', '#10392d');
   }
-  ctx.fillStyle = '#e8e6d6';
+  ctx.fillStyle = '#fff6dc';
   ctx.fillRect(110, eventTop, 860, 360);
-  posterText(ctx, 'DATE', 370, eventTop + 48, 420, '700 21px system-ui', '#7b5419');
+  posterText(ctx, 'DATE', 370, eventTop + 48, 420, '700 21px system-ui', '#684710');
   posterText(ctx, councilEvent.date || 'To be confirmed', 370, eventTop + 87, 420, '600 32px system-ui', '#10392d');
-  posterText(ctx, 'TIME', 370, eventTop + 139, 420, '700 21px system-ui', '#7b5419');
+  posterText(ctx, 'TIME', 370, eventTop + 139, 420, '700 21px system-ui', '#684710');
   posterText(ctx, councilEvent.time || 'To be confirmed', 370, eventTop + 178, 420, '600 32px system-ui', '#10392d');
-  posterText(ctx, 'VENUE', 370, eventTop + 230, 420, '700 21px system-ui', '#7b5419');
+  posterText(ctx, 'VENUE', 370, eventTop + 230, 420, '700 21px system-ui', '#684710');
   posterText(ctx, councilEvent.venue || 'To be confirmed', 370, eventTop + 269, 420, '600 32px system-ui', '#10392d');
   await loadQr();
   drawEntryQr(ctx,delegate.entryToken,638,eventTop+18,308);
@@ -303,6 +307,7 @@ async function exportAllBadges(button,status){
   finally{button.disabled=false;}
 }
 function setupRegistration() {
+  document.body.classList.add('registration-view');
   $('registration').hidden = false;
   const form = $('delegate-form');
   const submit = form.querySelector('button');
